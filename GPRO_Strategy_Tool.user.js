@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.46.0
+// @version 6.46.1
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -9666,19 +9666,25 @@ training: 'Parsing driver training data...',
  // enlarged same day - "this is tiny, needs to be more user friendly": grid layout (3 fields/row
  // instead of a tiny wrapped flex row), bigger font/padding/tap targets, and each field's own
  // sourced-default value shown as a placeholder hint even when the input itself is left blank.
- function mkFilterBar(sectionId, idKey, defaults) {
+ // v6.46.1 (user 2026-12-04: "the amateur filter seems empty"): in future-league mode the sourced
+ // targets are shown as grey PLACEHOLDERS instead of pre-filled values - the bar reads as populated
+ // with the Amateur numbers (Con 180+, Exp 120+, Sta 85+...) but they don't gate until typed, so
+ // the list can't collapse to zero just from opening the page.
+ function mkFilterBar(sectionId, idKey, defaults, hints, note) {
  const fields = filterFieldsFor(idKey);
  const d = defaults || {};
+ const hnt = hints || {};
  const inputs = fields.map((f) => {
  const dv = d[f.key];
  const valueAttr = (dv != null && isFinite(dv)) ? ` value="${dv}"` : '';
+ const hintAttr = ` placeholder="${esc(hnt[f.key] != null ? String(hnt[f.key]) : 'any')}"`;
  return `<div style="display:flex;flex-direction:column;gap:3px;">
  <label style="font-size:11px;color:${PALETTE.text};font-weight:600;">${esc(f.label)} ${f.dir === 'max' ? '≤' : '≥'}</label>
- <input type="number" data-filter-field="${f.key}" placeholder="any"${valueAttr} style="width:100%;box-sizing:border-box;background:${PALETTE.bgCard};color:${PALETTE.text};border:1px solid ${PALETTE.border};border-radius:6px;padding:8px 10px;font-size:14px;">
+ <input type="number" data-filter-field="${f.key}"${hintAttr}${valueAttr} style="width:100%;box-sizing:border-box;background:${PALETTE.bgCard};color:${PALETTE.text};border:1px solid ${PALETTE.border};border-radius:6px;padding:8px 10px;font-size:14px;">
  </div>`;
  }).join('');
  return `<div id="gpro-filterbar-${sectionId}" style="margin:6px 0;padding:10px;background:${PALETTE.bgCard};border:1px solid ${PALETTE.borderSoft};border-radius:8px;">
- <div style="font-size:10px;color:${PALETTE.textDim};margin-bottom:8px;">Custom filters (replaces GPRO's Supporter-only market filters - free here). Pre-filled with this league's sourced minimums where known - change any value freely, or clear it to drop that constraint. Con/Tal/etc trigger a one-time profile scan automatically the first time you apply one.</div>
+ <div style="font-size:10px;color:${PALETTE.textDim};margin-bottom:8px;">${note || 'Custom filters (replaces GPRO\'s Supporter-only market filters - free here). Pre-filled with this league\'s sourced minimums where known - change any value freely, or clear it to drop that constraint.'} Con/Tal/etc trigger a one-time profile scan automatically the first time you apply one.</div>
  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;">${inputs}</div>
  <button id="gpro-filterapply-${sectionId}" style="width:100%;margin-top:10px;background:${PALETTE.accent};color:#fff;border:none;padding:9px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;">Apply Filters</button>
  <div id="gpro-filterstatus-${sectionId}" style="font-size:9px;color:${PALETTE.textDim};margin-top:4px;"></div>
@@ -9747,6 +9753,7 @@ training: 'Parsing driver training data...',
  tab += '</table></div>';
  t += tab;
  t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). Attribute columns fill in only for candidates whose profile was scanned.</div>`;
+ t += `<button id="gpro-zero-relax" style="width:100%;margin-top:8px;background:#374151;color:#d1d5db;border:none;padding:7px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">Show the best-ranked candidates anyway (clear the attribute minimums)</button>`;
  }
  return t;
  }
@@ -9865,8 +9872,18 @@ training: 'Parsing driver training data...',
   if (cfgLabel === 'driver') filterDefaults.talent = 100;
  h += `<div style="font-size:9px;color:#9ca3af;margin-bottom:6px;">${floorNote}</div>`;
  if (bandClampNote) h += `<div style="font-size:9px;color:${VERDICT.warn};margin-bottom:6px;">${bandClampNote}</div>`;
- if (futureLeague) h += `<div style="font-size:9px;color:${VERDICT.info};margin-bottom:6px;">Choosing for ${esc(league)} while signing in ${esc(marketSigningLeague)}: the ${esc(league)} attribute targets are used to RANK every candidate (Match Score) rather than gate them — no driver you can sign yet meets them all. Type a value into the bar to gate on it.</div>`;
- h += mkFilterBar(sectionId, idKey, filterDefaults);
+ if (futureLeague) h += `<div style="font-size:9px;color:${VERDICT.info};margin-bottom:6px;">Choosing for ${esc(league)} while signing in ${esc(marketSigningLeague)}: the ${esc(league)} targets appear as grey placeholders and RANK every candidate (Match Score) rather than gate them — no driver you can sign yet meets them all. Type a value into a field to gate on it.</div>`;
+ // Placeholders carry the target strings ('180+', '85+', '0-49') so the bar visibly shows what
+ // Amateur expects even when nothing gates.
+ let filterHints = null;
+ if (futureLeague) {
+ filterHints = {};
+ (priorityEntries || []).forEach(([key, info]) => { if (info && info.target != null) filterHints[key] = info.target; });
+ if (capMaxAge) filterHints.age = '≤' + capMaxAge;
+ }
+ h += mkFilterBar(sectionId, idKey, filterDefaults, filterHints, futureLeague
+ ? `Filters for a ${esc(league)} driver you can sign in ${esc(marketSigningLeague)}. Field placeholders are the ${esc(league)} targets (reference only — they rank, they don't gate); type a number to enforce it.`
+ : null);
  h += `<div id="gpro-shortlist-${sectionId}">${mkMarketTable(capped, idKey, targetOA)}</div>`;
  // Scanning is now narrowed by the CHEAP (no-scan) filter bar fields - OA range/Age/Salary/Offers -
  // BEFORE any profile page gets fetched (see cheapFilteredRows), so a huge market becomes scannable
@@ -10202,13 +10219,33 @@ training: 'Parsing driver training data...',
  const values = {};
  bar.querySelectorAll('[data-filter-field]').forEach((inp) => { values[inp.getAttribute('data-filter-field')] = inp.value; });
  const filtered = applyCustomFilters(state.rows, idKey, values);
- if (filtered.length || !state.rows.length) {
+ if (!state.rows.length) {
+ // v6.46.1: the market crawl + cheap (OA/Age/Salary/Offers) filters left nobody to scan. The old
+ // code rendered an empty table here, which reads exactly like "the filter is broken" - name the
+ // active cheap fields instead so the bar can be widened.
+ const activeCheap = filterFieldsFor(idKey)
+ .filter((f) => !f.needsScan && values[f.key] !== undefined && values[f.key] !== '')
+ .map((f) => `${f.label} ${f.dir === 'max' ? '≤' : '≥'} ${values[f.key]}`);
+ container.innerHTML = mkRec(`No candidates left after the market crawl and the ${activeCheap.length ? activeCheap.join(', ') : 'current'} filter${activeCheap.length === 1 ? '' : 's'}, so there was nothing to scan. Widen or clear an OA / Age / Salary field and press Apply again.`, 'warn');
+ } else if (filtered.length) {
  container.innerHTML = state.hasScanned ? mkFullStatsTable(filtered, idKey, priorityEntries, league) : mkMarketTable(filtered, idKey, null);
  } else {
  // v6.46.0: never leave a silent empty table - explain which filter eliminated the field.
  container.innerHTML = zeroResultHtml(state.rows, idKey, values);
+ // v6.46.1: one-click fallback - clear every attribute minimum and re-render the ranked list
+ // (the cheap OA/Age/Salary fields stay as they are, they already shaped the scanned pool).
+ container.querySelector('#gpro-zero-relax')?.addEventListener('click', () => {
+ filterFieldsFor(idKey).forEach((f) => {
+ if (!f.needsScan) return;
+ const inp = bar.querySelector(`[data-filter-field="${f.key}"]`);
+ if (inp) inp.value = '';
+ });
+ filterAndRenderMarket(sectionId, idKey, container, state, priorityEntries, league);
+ });
  }
- if (statusEl) statusEl.textContent = filtered.length
+ if (statusEl) statusEl.textContent = !state.rows.length
+ ? 'Nothing to scan with the current cheap filters.'
+ : filtered.length
  ? `Showing ${filtered.length} of ${state.rows.length}${state.hasScanned ? ' scanned' : ' listed'} candidates matching your filters.`
  : `0 of ${state.rows.length}${state.hasScanned ? ' scanned' : ' listed'} candidates pass every active filter — see the breakdown above.`;
  }
