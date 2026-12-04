@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.45.2
+// @version 6.46.0
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -3487,10 +3487,16 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  rows.forEach((r, i) => { if (r.ratio != null) perPart[i].push(r.ratio); });
  });
  const median = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
- const factors = perPart.map((a) => (a.length >= MIN_WEAR_CAL_RACES ? median(a) : null));
- const known = perPart.map(median).filter((v) => v != null);
+ // LEARNING RAMP (v6.46.0, user 2026-12-04: "learning after every race"): the correction starts
+ // with the FIRST measured race instead of waiting for 3. Each part blends its median observed/
+ // predicted ratio toward 1.0 by that part's own confidence (1/3 of the measured offset after one
+ // race, 2/3 after two, the full honest median from three on) - so a single noisy race nudges
+ // predictions a little rather than swinging them, and later races take over smoothly.
+ const rawFactors = perPart.map(median);
+ const factors = rawFactors.map((raw, i) => (raw == null ? null : 1 + (raw - 1) * Math.min(1, perPart[i].length / MIN_WEAR_CAL_RACES)));
+ const known = rawFactors.filter((v) => v != null);
  const avg = known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
- partWearCalibration.cache = { races, factors, active: races >= MIN_WEAR_CAL_RACES, avg };
+ partWearCalibration.cache = { races, factors, rawFactors, active: factors.some((f) => f != null), avg };
  return partWearCalibration.cache;
  }
 
@@ -3515,10 +3521,11 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  racesUsed.add(`${rec.season}-${rec.race}`);
  });
  });
- const factor = medianOf(ratios);
- fuelRateCalibration.cache = { races: racesUsed.size, stints: ratios.length, factor, active: racesUsed.size >= MIN_WEAR_CAL_RACES && factor != null };
- return fuelRateCalibration.cache;
- }
+ const raw = medianOf(ratios);
+ const trust = Math.min(1, racesUsed.size / MIN_WEAR_CAL_RACES);
+ const factor = raw != null ? 1 + (raw - 1) * trust : null;
+ fuelRateCalibration.cache = { races: racesUsed.size, stints: ratios.length, factor, raw, trust, active: factor != null };
+ return fuelRateCalibration.cache; }
  // Tyres: per DRY non-Rain stint, observed tread used per lap / GAPP's (lap km / life km). The
  // record's own track wear rating, race temperature, driver, suspension level and clear-track risk
  // feed the shared life formula; Rookie/Amateur always run Pipirelli (rules 2.5).
@@ -3543,8 +3550,10 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  racesUsed.add(`${rec.season}-${rec.race}`);
  });
  });
- const factor = medianOf(ratios);
- tyreWearCalibration.cache = { races: racesUsed.size, stints: ratios.length, factor, active: racesUsed.size >= MIN_WEAR_CAL_RACES && factor != null };
+ const raw = medianOf(ratios);
+ const trust = Math.min(1, racesUsed.size / MIN_WEAR_CAL_RACES);
+ const factor = raw != null ? 1 + (raw - 1) * trust : null;
+ tyreWearCalibration.cache = { races: racesUsed.size, stints: ratios.length, factor, raw, trust, active: factor != null };
  return tyreWearCalibration.cache;
  }
 
@@ -4009,11 +4018,12 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const rows = [];
  const row = (name, value, basis) => rows.push({ name, value, basis });
  const pw = partWearCalibration();
- row('Part wear', pw.avg != null ? `×${(+pw.avg).toFixed(2)} vs GAPP` : 'GAPP', `${pw.races} dry race${pw.races !== 1 ? 's' : ''}${pw.active ? '' : ` (applies from ${MIN_WEAR_CAL_RACES})`}`);
+ const ramp = (n) => (n >= MIN_WEAR_CAL_RACES ? 'full' : `learning ${n}/${MIN_WEAR_CAL_RACES}`);
+ row('Part wear', pw.avg != null ? `×${(+pw.avg).toFixed(2)} vs GAPP` : 'GAPP', `${pw.races} dry race${pw.races !== 1 ? 's' : ''}${pw.active ? ` (${ramp(pw.races)})` : ''}`);
  const fc = fuelRateCalibration();
- row('Fuel per lap', fc.factor != null ? `×${fc.factor.toFixed(3)} vs GAPP` : 'GAPP', `${fc.races} race${fc.races !== 1 ? 's' : ''}${fc.active ? '' : ` (applies from ${MIN_WEAR_CAL_RACES})`}`);
+ row('Fuel per lap', fc.factor != null ? `×${fc.factor.toFixed(3)} vs GAPP` : 'GAPP', `${fc.races} race${fc.races !== 1 ? 's' : ''}${fc.active ? ` (${ramp(fc.races)})` : ''}`);
  const tc = tyreWearCalibration();
- row('Tyre wear', tc.factor != null ? `×${tc.factor.toFixed(3)} vs GAPP` : 'GAPP', `${tc.races} race${tc.races !== 1 ? 's' : ''}${tc.active ? '' : ` (applies from ${MIN_WEAR_CAL_RACES})`}`);
+ row('Tyre wear', tc.factor != null ? `×${tc.factor.toFixed(3)} vs GAPP` : 'GAPP', `${tc.races} race${tc.races !== 1 ? 's' : ''}${tc.active ? ` (${ramp(tc.races)})` : ''}`);
  const fe = partFailureEvidence();
  row('Part fail line', `${fe.line}%`, `your guide's 95%${fe.basis ? `; ${fe.basis.part} broke at ~${fe.basis.wearAt}% (S${fe.basis.season} R${fe.basis.race})` : ''}`);
  const pl = pitLossEvidence();
@@ -6193,7 +6203,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  recsHtml += mkRec(text, rc);
  });
   const wearCal = partWearCalibration();
-  recsHtml += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Wear model: GAPP${wearCal.active ? ` × your race-log calibration (${wearCal.races} races, avg ${wearCal.avg.toFixed(2)}×)` : ` (race-log calibration collecting: ${wearCal.races}/${MIN_WEAR_CAL_RACES} races${wearCal.avg != null ? `, your parts have worn ${wearCal.avg.toFixed(2)}× of it so far` : ''} - visit each Race Analysis page to log it)`}.</div>`;
+  recsHtml += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Wear model: GAPP${wearCal.active ? ` × your race-log calibration (${wearCal.races} dry races, measured ${wearCal.avg != null ? wearCal.avg.toFixed(2) : '?'}×${wearCal.races < MIN_WEAR_CAL_RACES ? ` - learning ${wearCal.races}/${MIN_WEAR_CAL_RACES}, applying ${Math.round(100 * wearCal.races / MIN_WEAR_CAL_RACES)}% of it` : ''})` : ' (no dry race with wear data logged yet - visit each Race Analysis page after the race to log it)'}.</div>`;
   // Effective car level from total P/H/A (experienced-manager rule of thumb, via the user
   // 2026-10-27): an all-L1 car has 13 each of P/H/A, and every +39 CCP (testing included) is
   // worth one more car level - so level = (P+H+A)/39.
@@ -7940,13 +7950,18 @@ ${pagePlans.length ? `<div class="btns"><button class="btn" data-a="fill">Fill t
  const cal = partWearCalibration();
  const log = getRaceLog();
  const avgTxt = cal.avg != null ? ` Median observed/predicted so far: ${cal.avg.toFixed(2)}×.` : '';
+ // v6.46.0 learning ramp: a correction is applied from the first measured race; below
+ // MIN_WEAR_CAL_RACES it is blended toward 1.0 by races/MIN_WEAR_CAL_RACES, so every race moves it.
+ const rampTxt = (races) => races >= MIN_WEAR_CAL_RACES
+ ? 'full correction'
+ : `learning ${races}/${MIN_WEAR_CAL_RACES} races — applying ${Math.round(100 * races / MIN_WEAR_CAL_RACES)}% of the measured correction`;
  h += mkSection('Calibration',
  mkRow('Races logged', `${log.length}`) +
- mkRow('Part-wear correction', cal.active ? `<span style="color:${VERDICT.good};">active (${cal.races} races)</span>` : `<span style="color:${VERDICT.warn};">collecting (${cal.races}/${MIN_WEAR_CAL_RACES} races)</span>`) +
+ mkRow('Part-wear correction', cal.active ? `<span style="color:${VERDICT.good};">×${(cal.avg != null ? cal.avg : 1).toFixed(2)} measured (${cal.races} dry races — ${rampTxt(cal.races)})</span>` : `<span style="color:${VERDICT.warn};">no dry race with wear data yet</span>`) +
  [['Fuel-rate correction', fuelRateCalibration()], ['Tyre-wear correction', tyreWearCalibration()]].map(([label, c]) => mkRow(label, c.active
- ? `<span style="color:${VERDICT.good};">active ×${c.factor.toFixed(3)} (${c.races} races, ${c.stints} stints)</span>`
- : `<span style="color:${VERDICT.warn};">collecting (${c.races}/${MIN_WEAR_CAL_RACES} races${c.factor != null ? `, ×${c.factor.toFixed(3)} so far` : ''})</span>`)).join('') +
- `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Once ${MIN_WEAR_CAL_RACES} races with GAPP wear data are logged, the Car Advisor and Race Setup scale each part's GAPP wear by its median observed/predicted ratio.${avgTxt} The same rule applies to fuel (L/km in every fuel plan) and tyres (tyre life in every stop count): dry stints only, median of your races.</div>` +
+ ? `<span style="color:${VERDICT.good};">×${c.factor.toFixed(3)} applied (${c.races} races, ${c.stints} stints — ${rampTxt(c.races)})</span>`
+ : `<span style="color:${VERDICT.warn};">no measured stint yet</span>`)).join('') +
+ `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Every logged race immediately moves the correction: from race 1 it applies races/${MIN_WEAR_CAL_RACES} of the measured offset, reaching the full median observed/predicted ratio at ${MIN_WEAR_CAL_RACES} races. The same rule applies to fuel (L/km in every fuel plan) and tyres (tyre life in every stop count), dry stints only.${avgTxt}</div>` +
  `<div style="display:flex;gap:6px;margin-top:8px;"><button id="gpro-racelog-copy" style="flex:1;background:#374151;color:#d1d5db;border:none;padding:6px;border-radius:6px;cursor:pointer;font-size:11px;">Copy log (JSON)</button><button id="gpro-racelog-import" style="flex:1;background:#374151;color:#d1d5db;border:none;padding:6px;border-radius:6px;cursor:pointer;font-size:11px;">Import log</button></div>`);
  body(h);
  wireCopyButton(document.getElementById('gpro-racelog-copy'), () => JSON.stringify(getRaceLog(), null, 1));
@@ -9686,6 +9701,56 @@ training: 'Parsing driver training data...',
  }));
  }
 
+ // v6.46.0 (user 2026-12-04: "no drivers fit the filter?"): a filter set that matches nobody used to
+ // render an empty table with no explanation. When that happens, show which constraint eliminates
+ // the most candidates, then the closest candidates (most filters passed, then best OA) with each
+ // value marked pass/fail - so the search is tunable instead of a dead end. Read-only: applies
+ // nothing, still the same filter rules (unknown attribute = not a fail, same as applyCustomFilters).
+ function zeroResultHtml(rows, idKey, values) {
+ const fields = filterFieldsFor(idKey);
+ const active = fields.filter((f) => values[f.key] !== undefined && values[f.key] !== '');
+ const passField = (r, f) => {
+ const threshold = parseFloat(values[f.key]) * (f.scale || 1);
+ if (isNaN(threshold)) return true;
+ const actual = f.get ? f.get(r) : (r.fullStats ? r.fullStats[f.key] : null);
+ if (actual === null || actual === undefined || isNaN(actual)) return true;
+ return f.dir === 'max' ? actual <= threshold : actual >= threshold;
+ };
+ let t = mkRec(`No candidate passes all ${active.length} active filter${active.length !== 1 ? 's' : ''}. The breakdown below shows which constraint removes the most candidates — clear or relax one value and press Apply again.`, 'warn');
+ t += `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;"><tr style="color:#60a5fa;font-weight:700;"><td style="padding:3px;">Filter</td><td style="text-align:center;">Passes alone</td></tr>`;
+ active.forEach((f) => {
+ const alone = rows.filter((r) => passField(r, f)).length;
+ t += `<tr><td style="padding:3px;color:#d1d5db;">${esc(f.label)} ${f.dir === 'max' ? '≤' : '≥'} ${esc(String(values[f.key]))}</td><td style="text-align:center;color:${alone ? '#9ca3af' : '#ef4444'};">${alone} / ${rows.length}</td></tr>`;
+ });
+ t += `</table></div>`;
+ const closest = rows.map((r) => ({ r, n: active.filter((f) => passField(r, f)).length }))
+ .sort((a, b) => (b.n - a.n) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0)))
+ .slice(0, 8);
+ if (closest.length) {
+ const attrKeys = idKey === 'driId'
+ ? ['concentration', 'talent', 'experience', 'stamina', 'aggressiveness', 'motivation', 'techInsight']
+ : ['leadership', 'mechanics', 'electronics', 'aerodynamics', 'pitCoord', 'motivation'];
+ t += `<div style="font-size:10px;color:#f59e0b;font-weight:600;margin:8px 0 2px;">Closest matches (most filters passed)</div>`;
+ let tab = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;">';
+ tab += '<tr style="color:#60a5fa;font-weight:700;"><td>Name</td><td>OA</td><td>Age</td><td>Salary</td><td>Filters</td>' + attrKeys.map((k) => `<td>${k.slice(0, 3)}</td>`).join('') + '</tr>';
+ closest.forEach(({ r, n }) => {
+ const nameCell = (idKey === 'driId' && r.driId) ? `<a href="DriverProfile.asp?ID=${r.driId}" style="color:#d1d5db;text-decoration:underline;">${esc(r.name)}</a>` : esc(r.name);
+ const attrCells = attrKeys.map((k) => {
+ const f = fields.find((x) => x.key === k);
+ const v = r.fullStats ? r.fullStats[k] : null;
+ if (v == null || !f || values[k] === undefined || values[k] === '') return `<td style="text-align:center;color:#6b7280;">${v != null ? v : '—'}</td>`;
+ const ok = passField(r, f);
+ return `<td style="text-align:center;color:${ok ? '#10b981' : '#ef4444'};">${v}</td>`;
+ }).join('');
+ tab += `<tr><td style="color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.age}</td><td style="text-align:center;color:#9ca3af;">${r.salary || '—'}</td><td style="text-align:center;color:#f9fafb;">${n}/${active.length}</td>${attrCells}</tr>`;
+ });
+ tab += '</table></div>';
+ t += tab;
+ t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). Attribute columns fill in only for candidates whose profile was scanned.</div>`;
+ }
+ return t;
+ }
+
  // Real bug fixed 2026-07-27: GPRO's own default market page is ALREADY sorted descending and
  // capped near the league's max OA ("A request with no query parameters will return... descending
  // order, with an OA range which upper limit is the maximum OA of the Token's account league" -
@@ -9757,8 +9822,29 @@ training: 'Parsing driver training data...',
  // mkFilterBar. Per-league guidance note above already explains these to the user in prose.
  // oaMin/oaMax added 2026-08-12 (real gap found via user question - targetOA was previously only
  // used to color the preview table, never actually applied as a filter or narrowed the scan).
- const filterDefaults = { oaMin: targetOA.min, oaMax: targetOA.max };
- floors.forEach(([k, , m]) => { filterDefaults[k] = m; });
+ // v6.46.0 (user 2026-12-04: "I'm looking for an amateur driver and no drivers fit the filter?"):
+ // the target league's OA band can start ABOVE what the current league lets this manager sign
+ // (Amateur 90-110 while still in Rookie, whose cap is 85). GPRO only lists/lets you sign within
+ // your own cap, so that default combination matched nothing at all. Clamp the search band to the
+ // signing cap - falling back to the signing league's own sourced band when the whole target band
+ // is above it - and say so in the panel. The TARGET league's attribute floors still apply.
+ let oaBandMin = targetOA.min, oaBandMax = targetOA.max, bandClampNote = '';
+ if (cfgLabel === 'driver' && leagueCap && leagueCap < 999 && leagueCap < targetOA.max) {
+ const sigSel = (typeof GPRO_DATA !== 'undefined' && GPRO_DATA.driverSelection) ? GPRO_DATA.driverSelection[capLeague] : null;
+ oaBandMax = leagueCap;
+ if (targetOA.min > leagueCap) {
+ oaBandMin = (sigSel && sigSel.targetOA) ? Math.min(sigSel.targetOA.min, leagueCap) : Math.max(0, leagueCap - 10);
+ bandClampNote = `Searching only what ${capLeague} can sign NOW: OA ≤ ${leagueCap}. The ${league} band (${targetOA.min}-${targetOA.max}) can't be signed until you are promoted, so the bar starts at ${capLeague}'s own ${oaBandMin}-${oaBandMax} band — the ${league} attribute targets below still apply.`;
+ }
+ }
+ const filterDefaults = { oaMin: oaBandMin, oaMax: oaBandMax };
+ // v6.46.0: choosing for a FUTURE league (Amateur targets while still signing in Rookie) used to
+ // pre-fill the future league's attribute floors as hard gates — Con 180+/Exp 120+/Sta 85+ can't
+ // be met by ANYONE the current 85-OA cap lets you sign (the user's own OA-89 driver misses Con and
+ // Exp), so every scan ended with "no drivers fit". For a future league the same targets now RANK
+ // every candidate (Match Score) instead of gating; typing a value into the bar still gates on it.
+ const futureLeague = cfgLabel === 'driver' && !!marketSigningLeague && marketSigningLeague !== league;
+ if (!futureLeague) floors.forEach(([k, , m]) => { filterDefaults[k] = m; });
  if (cfgLabel === 'driver' && capMaxAge) filterDefaults.age = capMaxAge;
  // Salary default removed 2026-08-13 (explicit user request) - field still exists and works,
  // just starts blank/"any" instead of pre-filled from the league's sourced maxSalary cap.
@@ -9768,8 +9854,9 @@ training: 'Parsing driver training data...',
  // elsewhere) - this is a manually-requested starting value, same editable/clearable field as
  // everything else.
   // 2026-11-05: an experienced manager's guidance (via the user) put the bar at 180+, so the
-  // default follows the league entry's own floor when it has one.
-  if (cfgLabel === 'driver' && filterDefaults.concentration == null) filterDefaults.concentration = 200;
+  // default follows the league entry's own floor when it has one. A future-league search skips it:
+  // 200 is unreachable inside the current league's OA cap and would empty the list again.
+  if (cfgLabel === 'driver' && !futureLeague && filterDefaults.concentration == null) filterDefaults.concentration = 200;
   // Talent default added 2026-08-14 (explicit user request: "driver talent needs to be at least a
   // 100 - so going forward add that to the driver market filter"). Same class as the concentration
   // default above - talent has no trustworthy numeric floor from the league sources (see the
@@ -9777,6 +9864,8 @@ training: 'Parsing driver training data...',
   // value, same editable/clearable field as everything else.
   if (cfgLabel === 'driver') filterDefaults.talent = 100;
  h += `<div style="font-size:9px;color:#9ca3af;margin-bottom:6px;">${floorNote}</div>`;
+ if (bandClampNote) h += `<div style="font-size:9px;color:${VERDICT.warn};margin-bottom:6px;">${bandClampNote}</div>`;
+ if (futureLeague) h += `<div style="font-size:9px;color:${VERDICT.info};margin-bottom:6px;">Choosing for ${esc(league)} while signing in ${esc(marketSigningLeague)}: the ${esc(league)} attribute targets are used to RANK every candidate (Match Score) rather than gate them — no driver you can sign yet meets them all. Type a value into the bar to gate on it.</div>`;
  h += mkFilterBar(sectionId, idKey, filterDefaults);
  h += `<div id="gpro-shortlist-${sectionId}">${mkMarketTable(capped, idKey, targetOA)}</div>`;
  // Scanning is now narrowed by the CHEAP (no-scan) filter bar fields - OA range/Age/Salary/Offers -
@@ -10113,8 +10202,15 @@ training: 'Parsing driver training data...',
  const values = {};
  bar.querySelectorAll('[data-filter-field]').forEach((inp) => { values[inp.getAttribute('data-filter-field')] = inp.value; });
  const filtered = applyCustomFilters(state.rows, idKey, values);
+ if (filtered.length || !state.rows.length) {
  container.innerHTML = state.hasScanned ? mkFullStatsTable(filtered, idKey, priorityEntries, league) : mkMarketTable(filtered, idKey, null);
- if (statusEl) statusEl.textContent = `Showing ${filtered.length} of ${state.rows.length}${state.hasScanned ? ' scanned' : ' listed'} candidates matching your filters.`;
+ } else {
+ // v6.46.0: never leave a silent empty table - explain which filter eliminated the field.
+ container.innerHTML = zeroResultHtml(state.rows, idKey, values);
+ }
+ if (statusEl) statusEl.textContent = filtered.length
+ ? `Showing ${filtered.length} of ${state.rows.length}${state.hasScanned ? ' scanned' : ' listed'} candidates matching your filters.`
+ : `0 of ${state.rows.length}${state.hasScanned ? ' scanned' : ' listed'} candidates pass every active filter — see the breakdown above.`;
  }
 
  // Real bug fixed 2026-08-11: attribute filters (Con/Tal/etc) used to only work AFTER a separate
@@ -10224,6 +10320,11 @@ training: 'Parsing driver training data...',
   const tds = (staleTds && staleTds.data && staleTds.data.tds) || [];
   const noDataMsg = (page) => `No cached data yet - visit ${page} once to capture it (never fetched via API).`;
   const league = leagueInfo.league || (typeof GPRO_DATA !== 'undefined' && GPRO_DATA.currentLeague) || 'Amateur';
+ // v6.46.0: this menu command also feeds mkShortlistSection, whose future-league logic compares the
+ // target league with the league the manager signs in. That global is only set by renderMarketPage,
+ // so without this line a menu view could compare against a stale league from an older visit and
+ // wrongly enter "future league" mode. The current league IS the signing league here.
+ marketSigningLeague = league;
  const cachedCar = getCachedCarData();
  const cash = cachedCar && cachedCar.cash > 0 ? cachedCar.cash : null;
  h += mkDecisionBoard([
