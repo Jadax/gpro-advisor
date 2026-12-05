@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.46.2
+// @version 6.46.3
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -10088,6 +10088,26 @@ training: 'Parsing driver training data...',
  // Weight penalty: heavier drivers wear tyres/car faster (pitwall -0.5/kg over 78 ideal).
  const weight = parseInt(stats.weight) || 0;
  if (weight > 78) base -= (weight - 78) * 0.5;
+ // v6.46.3 (user 2026-12-05): a missed sourced TARGET now costs points, so the ranking agrees with
+ // the league's own checklist. Live effect: an OA-84 / Exp-22 / 18-year-old (Sta 64) was ranked
+ // ABOVE the manager's OA-109 driver (Con 196 / Exp 123) purely because stamina carries the
+ // heaviest weight - yet the young candidate misses Con, Exp AND Sta, i.e. he is not Amateur-ready.
+ // A plain weighted sum lets one strong attribute hide that; this makes the score reflect how many
+ // of the checklist's numeric gates a candidate actually clears. Own heuristic (-8 per miss),
+ // disclosed like the other score adjustments; attributes with no numeric target cost nothing.
+ let missedTargets = 0;
+ priorityEntries.forEach(([key, info]) => {
+ if (!info || !info.target) return;
+ const v = stats[key];
+ if (typeof v !== 'number') return;
+ const fd = attrFieldDefs.find((f) => f.key === key);
+ if (!fd) return;
+ const thr = fd.dir === 'max' ? parseMaxFromTarget(info.target) : parseMinFromTarget(info.target);
+ if (thr == null || thr <= 0) return;
+ const ok = fd.dir === 'max' ? v <= thr : v >= thr;
+ if (!ok) missedTargets++;
+ });
+ if (missedTargets) base -= missedTargets * 8;
  // Salary/value penalty (2026-08-12, explicit user request: "shouldn't lower salary etc be
  // better... taking everything we've learned about this game into account"). Rookie/Amateur
  // guidance in D.driverSelection explicitly emphasizes tight budgets ("save as much as possible" /
@@ -10193,7 +10213,7 @@ training: 'Parsing driver training data...',
   </div>`;
   }
   h += mkScoredTable(rows, idKey, priorityEntries, league);
-  h += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Match Score = weighted sum of each candidate's real attributes (scraped from their profile page), weighted by this league's priority order. Relative ranking only, not a percentage or verified formula. Filtering (including any minimums) is controlled by the filter bar above.</div>`;
+  h += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Match Score = weighted sum of each candidate's real attributes (scraped from their profile page), weighted by this league's priority order, minus 8 points per missed sourced target — so a candidate that clears the league's checklist outranks one that only has one strong attribute. Relative ranking only, not a percentage or verified formula. Filtering (including any minimums) is controlled by the filter bar above.</div>`;
   return h;
   }
 
