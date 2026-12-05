@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.46.3
+// @version 6.46.4
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -6488,6 +6488,8 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  // gpro.asp is visited far more often than UpdateCar.asp, so this is the highest-frequency point
  // to keep getCachedCarData().cash correct (see parseHomeMoneyDOM/updateCachedCash).
  updateCachedCash(parseHomeMoneyDOM());
+ // Driver contract (races left / salary) from the same office block - see driverContractWarningHtml.
+ updateCachedDriverContract(parseHomeDriverContract());
 
  try {
  // DOM-only for every endpoint (the API client is gone since v6.28.2). This dashboard used to spend
@@ -6533,6 +6535,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  <td style="padding:6px 4px;text-align:right;"><span style="display:inline-block;padding:2px 10px;border-radius:999px;background:${statusBg};color:${statusColor};font-size:10px;font-weight:700;">${statusLabel}</span></td>
  </tr>${reason ? `<tr><td colspan="3" style="padding:0 4px 6px;font-size:9px;color:#6b7280;">${reason}</td></tr>` : ''}`;
  }).join('');
+ h += driverContractWarningHtml();
  h += mkSection('Data Freshness',
  `<div style="font-size:10px;color:#9ca3af;margin-bottom:8px;">Fetched ${Object.keys(data).length}/${Object.keys(endpoints).length} endpoints in ${Date.now() - startTime}ms</div>` +
  `<div style="font-size:9px;color:#6b7280;margin-bottom:6px;">"Captured" rows (Track/Driver/Office/Car/Suppliers/Staff) don't age by the clock - they only change when you train, upgrade, sign, or the wear from a race lands, not by waiting. "Fresh"/"Stale" (Weather, Testing) are genuinely time-sensitive and do decay.</div>` +
@@ -8755,6 +8758,48 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
  }
  return null;
  } catch (e) { return null; }
+ }
+
+ // Driver contract captured from gpro.asp's own office block (<text>: "Driver: NAME  Races left: N").
+ // v6.46.4 (user 2026-12-05: "so I should extend Dave's contract?" — the answer was NO because GPRO
+ // blocks extensions when the driver's OA is above the group cap AND a contract that ends at the
+ // season reset cannot be renewed even after promotion, per the official wiki FAQ). The dashboard
+ // now warns while there is still time to plan.
+ const DRIVER_CONTRACT_KEY = 'gpro_driver_contract';
+ function parseHomeDriverContract(root) {
+ try {
+ const text = ((root || document).body || (root || document)).innerText || '';
+ const m = text.match(/Driver:\s*([^\n]+?)\s+Races left:\s*(\d+)/i);
+ if (!m) return null;
+ const sal = text.match(/Salary:\s*(\$[\d.,]+)/i);
+ return { name: m[1].trim(), racesLeft: parseInt(m[2], 10), salary: sal ? parseGproCash(sal[1]) : null, capturedAt: Date.now() };
+ } catch (e) { return null; }
+ }
+ function getCachedDriverContract() {
+ try { const raw = GM_getValue(DRIVER_CONTRACT_KEY, null); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+ }
+ function updateCachedDriverContract(c) {
+ if (!c || c.racesLeft == null) return;
+ try { GM_setValue(DRIVER_CONTRACT_KEY, JSON.stringify(c)); } catch (e) {}
+ }
+ // Banner shown on the home dashboard near a contract's end. Uses the cached driver OA (own profile)
+ // against the CURRENT group's cap: if the OA is over the cap the game will refuse an extension
+ // (Driver Contract page's button is disabled), and a contract that runs out at the season reset
+ // leaves the team on the spot - promotion does NOT unlock a renewal afterwards (wiki FAQ).
+ function driverContractWarningHtml() {
+ const c = getCachedDriverContract();
+ if (!c || c.racesLeft == null || c.racesLeft > 3) return '';
+ const domGroup = parseLeagueGroupFromDom();
+ const league = domGroup ? String(domGroup).split(' - ')[0].trim() : null;
+ const cap = (league && typeof GPRO_DATA !== 'undefined' && GPRO_DATA.leagues && GPRO_DATA.leagues[league]) ? GPRO_DATA.leagues[league].driverMaxOA : null;
+ const prof = getStaleData('/DriProfile');
+ const oa = prof && prof.data && typeof prof.data.overall === 'number' ? prof.data.overall : null;
+ const name = esc(c.name || 'Your driver');
+ if (oa != null && cap != null && oa > cap) {
+ return '<div style="background:#3b0d0d;border:1px solid #ef4444;color:#fecaca;font-size:10px;padding:6px 8px;border-radius:6px;margin-bottom:6px;">' +
+ '⚠️ ' + name + '\'s contract ends in ' + c.racesLeft + ' race' + (c.racesLeft !== 1 ? 's' : '') + ' and he CANNOT be extended: his OA ' + oa + ' is above the ' + esc(league || 'group') + ' cap (' + cap + '), so the Contract page\'s extend button is disabled. A contract that expires at the season reset leaves your team on the spot — promotion does not unlock a renewal afterwards (GPRO wiki FAQ). Line up a replacement in your next group (Amateur cap 110) and have him signed before the first race.</div>';
+ }
+ return '<div style="background:#2d2106;border:1px solid #f59e0b;color:#fde68a;font-size:10px;padding:6px 8px;border-radius:6px;margin-bottom:6px;">📄 ' + name + '\'s contract ends in ' + c.racesLeft + ' race' + (c.racesLeft !== 1 ? 's' : '') + (oa != null && cap != null ? ' (OA ' + oa + (oa <= cap ? ' ≤ ' : ' > ') + 'group cap ' + cap + ')' : '') + '. Extend it from the Driver Contract page while you can — an expired contract is gone, and a driver whose OA is above your next group\'s cap would leave anyway.</div>';
  }
 
  // Writes a freshly-read cash figure into the same cache slot renderUpdateCar maintains, so every
