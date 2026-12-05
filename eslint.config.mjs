@@ -12,7 +12,11 @@ const browser = {
 const tampermonkey = { GM_xmlhttpRequest: 'readonly', GM_getValue: 'readonly', GM_setValue: 'readonly', GM_registerMenuCommand: 'readonly',
   GM_setClipboard: 'readonly', GM_info: 'readonly', unsafeWindow: 'readonly' };
 const rules = { 'no-undef': 'error', 'no-dupe-keys': 'error', 'no-const-assign': 'error', 'no-redeclare': 'error', 'no-dupe-else-if': 'error',
-  'no-duplicate-case': 'error', 'no-unsafe-negation': 'error', 'use-isnan': 'error', 'valid-typeof': 'error', 'no-func-assign': 'error', 'no-unreachable': 'warn' };
+  'no-duplicate-case': 'error', 'no-unsafe-negation': 'error', 'use-isnan': 'error', 'valid-typeof': 'error', 'no-func-assign': 'error', 'no-unreachable': 'warn',
+  // Dead locals/helpers are the main form of rot in a single 10k-line file (v6.46.5 cleanup removed
+  // 20 of them). `caughtErrors: 'none'` keeps the many intentional `catch (e) {}` silencers quiet;
+  // GPRO_DATA is the exported global of gpro-data.js, so it is ignored explicitly.
+  'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none', varsIgnorePattern: '^(_|GPRO_DATA)$' }] };
 export default [
   { files: ['GPRO_Strategy_Tool.user.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'script', globals: { ...browser, ...tampermonkey, GPRO_DATA: 'readonly' } }, rules },
   { files: ['gpro-data.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'script', globals: {} }, rules },

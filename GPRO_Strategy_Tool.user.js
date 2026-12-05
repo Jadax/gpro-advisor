@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.46.5
+// @version 6.46.6
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -264,16 +264,12 @@ if (h.includes('TrainingSession.asp')) return 'training';
  // ============================================================
  // INLINE STYLE HELPERS
  // ============================================================
- function barStyle(pct, color) {
- return `height:100%;border-radius:7px;background:${color};width:${Math.min(100, Math.max(0, pct))}%;transition:width 0.3s;`;
- }
-
  // ============================================================
  // VISUAL REFRESH (2026-07-29) — warmer, softer, snappier chrome around the same semantic
  // verdict colors (good/warn/bad/info) used in hundreds of call sites throughout this file.
  // Deliberately NOT touching those hues here - only the structural "chrome" (panel/header/
  // section/row/bar styling), which is fully centralized through ST/mkSection/mkRow/mkRec/
- // barStyle/mkInlineBar, so this one edit reaches every rendered panel without needing to touch
+ // mkInlineBar, so this one edit reaches every rendered panel without needing to touch
  // each render* function individually.
  // ============================================================
  const PALETTE = {
@@ -1887,7 +1883,6 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
   const dryPhases = (phases || []).filter(p => p.condition === 'dry');
   const spans = (dryPhases.length > 0) ? dryPhases : [{ startLap: 1, endLap: laps, laps }];
   const totalSpan = spans.reduce((s, p) => s + p.laps, 0);
-  let acc = 0;
   for (let k = 1; k <= wearOnly; k++) {
   const target = (k * totalSpan) / (wearOnly + 1);
   let phaseIdx = 0, running = 0;
@@ -2341,7 +2336,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  'Extra Soft': -1.5, 'Soft': -0.8, 'Medium': 0, 'Hard': 0.5, 'Rain': 0,
  };
 
- for (const [name, spec] of Object.entries(COMPOUNDS)) {
+ for (const name of Object.keys(COMPOUNDS)) {
  const isRain = name === 'Rain';
 
  // Base wear rate for this compound
@@ -2631,7 +2626,6 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const engLvl = gappCarPartLvl(car, 'Engine');
  const elecLvl = gappCarPartLvl(car, 'Electronics');
  const ctrValue = ctr || 0;
- const wearLimit = (typeof GPRO_DATA !== 'undefined' && GPRO_DATA.tyreConstants) ? GPRO_DATA.tyreConstants.wearThreshold : 15;
 
  // ctFactor: compound-specific constant ^ clear-track risk (Heino 'Setup & Strategy' BO31:BO35 / BS31:BS35;
  // GAPP's calcs.py received it but never applied it). Rain uses the WET clear-track risk in Heino,
@@ -4574,17 +4568,8 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  .sort((a, b) => (a.cost || 0) - (b.cost || 0));
 
  // Downgrades: free or cheap, lower level but get wear down
- // Include both "Replace with level X" where X < current AND "Downgrade to level X"
- const downgrades = p.opts.filter(o => o.isLowerLevel)
- .sort((a, b) => {
- // Prefer free downgrades first, then by level (higher level = less performance loss)
- const aCost = a.isDowngrade ? 0 : a.cost;
- const bCost = b.isDowngrade ? 0 : b.cost;
- if (aCost !== bCost) return aCost - bCost;
- return (b.newLvl || 0) - (a.newLvl || 0);
- });
-
- // Also: free downgrades only (these cost $0)
+ // (free downgrades only - the general sorted list was never consumed)
+ // Free downgrades (these cost $0)
  const freeDowngrades = p.opts.filter(o => o.isDowngrade && o.cost === 0)
  .sort((a, b) => (b.newLvl || 0) - (a.newLvl || 0));
 
@@ -5343,7 +5328,6 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
   // fuel/stint/compound plan lives in the Fuel Strategy section below instead of duplicated here.
   {
   const warnItems = [];
-  const laps = parseInt(track && track.laps) || 0;
   if (wearParts) {
   const failCount = wearParts.filter(p => p.willFail).length;
   if (failCount > 0) warnItems.push(`🔧 ${failCount} part${failCount !== 1 ? 's' : ''} will fail — swap before race`);
@@ -5466,10 +5450,6 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const trackPower = parseInt(track && (track.trackPower || track.power)) || 0;
  const trackHandl = parseInt(track && (track.trackHandl || track.handling)) || 0;
  const trackAccel = parseInt(track && (track.trackAccel || track.acceleration)) || 0;
- const carPower = parseInt(car && (car.carPower || car.power)) || 0;
- const carHandl = parseInt(car && (car.carHandl || car.handling)) || 0;
- const carAccel = parseInt(car && (car.carAccel || car.acceleration)) || 0;
-
  // Decision-summary board: one verdict
  // tile per section below, click-to-jump. Reuses the same pure calc functions the detailed
  // sections below call again - cheap and side-effect-free, so no behavior change to those.
@@ -6368,7 +6348,6 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
   phaHtml += '<tr style="color:#60a5fa;font-weight:700;"><td style="padding:2px;">Track</td><td style="text-align:center;">Need P</td><td style="text-align:center;">Need H</td><td style="text-align:center;">Need A</td><td style="text-align:center;">Your P</td><td style="text-align:center;">Your H</td><td style="text-align:center;">Your A</td><td style="text-align:center;">Best Match</td></tr>';
   upcomingPHA.slice(0, 5).forEach(t => {
    const match = carPower >= t.power && carHandl >= t.handling && carAccel >= t.accel;
-   const best = carPower >= carHandl && carPower >= carAccel ? 'Power' : carHandl >= carAccel ? 'Handling' : 'Acceleration';
    const trackBest = t.power >= t.handling && t.power >= t.accel ? 'Power' : t.handling >= t.accel ? 'Handling' : 'Acceleration';
    phaHtml += `<tr style="${match ? 'background:rgba(16,185,129,0.08);' : ''}"><td style="padding:2px;color:#d1d5db;">R${t.race} ${t.track}</td><td style="text-align:center;color:${carPower >= t.power ? '#10b981' : '#ef4444'};">${t.power}</td><td style="text-align:center;color:${carHandl >= t.handling ? '#10b981' : '#ef4444'};">${t.handling}</td><td style="text-align:center;color:${carAccel >= t.accel ? '#10b981' : '#ef4444'};">${t.accel}</td><td style="text-align:center;color:#9ca3af;">${carPower}</td><td style="text-align:center;color:#9ca3af;">${carHandl}</td><td style="text-align:center;color:#9ca3af;">${carAccel}</td><td style="text-align:center;color:#60a5fa;font-size:8px;">${trackBest}</td></tr>`;
   });
@@ -6761,25 +6740,10 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  { key: 'efficiency', label: 'Efficiency' },
  ];
 
- // League-aware staff priority: D.staffPriority[league] is an array of skill labels in
- // priority order (different shape from STAFF_SKILLS' Amateur-only {key,priority} list) -
- // matched via each skill's own `label` since that's what both shapes share. Falls back to
- // STAFF_SKILLS' Amateur priorities when the league is unknown or has no entry.
- const leaguePriorityList = league && D.staffPriority && D.staffPriority[league];
- function staffPriorityFor(skillKey, skillLabel) {
- if (leaguePriorityList) {
- const idx = leaguePriorityList.indexOf(skillLabel);
- return idx === -1 ? 99 : idx + 1;
- }
- return STAFF_SKILLS.find(sk => sk.key === skillKey)?.priority || 99;
- }
-
  // Staff skill overview
  let staffHtml = '';
  skills.forEach(s => {
  const val = parseInt(staff[s.key]) || 0;
- const isTarget = s.key !== 'overall';
- const target = isTarget ? staffPriorityFor(s.key, s.label) : null;
  staffHtml += `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid #1f2937;font-size:11px;">
  <span style="width:100px;color:#d1d5db;">${s.label}</span>
  <div style="flex:1;">
@@ -6789,6 +6753,11 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  </div>`;
  });
  h += mkSection('Staff Skills', staffHtml);
+
+ // League-aware training order: D.staffPriority[league] is an array of skill labels in priority
+ // order (different shape from STAFF_SKILLS' Amateur-only {key,priority} list) - matched via each
+ // skill's own `label` since that's what both shapes share.
+ const leaguePriorityList = league && D.staffPriority && D.staffPriority[league];
 
  // Training level cap = average facility level (game documentation: "Staff and Facilities" - training
  // level is capped by the average of your facility levels), computed here (moved up from
@@ -7408,7 +7377,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  // driver (7.2); every manager who qualified for all 17 races gets $5M at the reset (7.2). Points
  // money is also paid but its amount isn't published, so it's left out. Own projection, labelled.
  const SEASON_RACES = 17;
- const TAX_LINE = 50000000, TAX_RATE = 0.25, ALL_RACES_BONUS = 5000000;
+ const TAX_LINE = 50000000, TAX_RATE = 0.25;
  function seasonMoneyPlan(league) {
  let standing = null;
  try { standing = JSON.parse(GM_getValue('gpro_standing', 'null')); } catch (e) { standing = null; }
@@ -8311,7 +8280,7 @@ ${pagePlans.length ? `<div class="btns"><button class="btn" data-a="fill">Fill t
   if (gapp && gappTrack) {
   const sc = gapp.stopCalc;
   const t = gappTrack.values;
-  const trackDistanceTotal = t[8], trackFuelDry = t[6], trackFuelWet = t[7], trackWearFactor = t[9], trackLaps = t[12], lapLength = t[13];
+  const trackDistanceTotal = t[8], trackFuelDry = t[6], trackFuelWet = t[7], trackWearFactor = t[9], trackLaps = t[12];
   const laps = trackLaps || 0;
   const ff = gapp.fuelFactorCoeffs;
   // Neutral driver/car baseline (no DOM guarantees on Testing.asp for skills/levels) so the
@@ -10219,7 +10188,6 @@ training: 'Parsing driver training data...',
  : esc(r.name);
  const scoreColor = score == null ? '#6b7280' : score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444';
  const scoreCell = score != null ? `<strong>${score}</strong>` : `<span style="color:#6b7280;">unavailable</span>`;
- const fold = score == null ? '0' : `${Math.round(score / 10) * 10}%`;
  const barCell = `<div style="width:40px;height:4px;background:#1f2937;border-radius:2px;margin:3px auto 0;overflow:hidden;"><div style="height:100%;width:${Math.min(100,score||0)}%;background:${scoreColor};"></div></div>`;
  let perfCell = '';
  if (idKey === 'driId') {
