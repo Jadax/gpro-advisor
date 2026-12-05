@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.46.1
+// @version 6.46.2
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -686,11 +686,20 @@ if (h.includes('TrainingSession.asp')) return 'training';
  const conc = num('Conc'), talent = num('Talent'), aggr = num('Aggr'), experience = num('Experience'),
  techI = num('TechI'), stamina = num('Stamina'), charisma = num('Charisma'), motivation = num('Motivation');
  if (conc === null && talent === null && experience === null) return null;
- let weight = null, reputation = null;
+ let weight = null, reputation = null, age = null, overall = null;
  root.querySelectorAll('th').forEach((th) => {
  if (/Weight\(kg\)/i.test(th.textContent)) {
  const td = th.parentElement.querySelector('td');
  if (td) weight = parseInt((td.textContent || '').replace(/[^\d]/g, '')) || null;
+ } else if (/^Age/i.test(th.textContent.trim())) {
+ // v6.46.2: Age (skills decline from 35) and Overall for the "current driver vs target league"
+ // comparison on the market page - same <th>-label/no-id pattern as Weight/Reputation.
+ const td = th.parentElement.querySelector('td');
+ if (td) age = parseInt((td.textContent || '').replace(/[^\d]/g, '')) || null;
+ } else if (/^Overall/i.test(th.textContent.trim())) {
+ const td = th.parentElement.querySelector('td');
+ if (td) overall = parseInt((td.textContent || '').replace(/[^\d]/g, '')) || null;
+
  } else if (/^Reputation/i.test(th.textContent.trim())) {
  // Added 2026-08-11 for the market custom-filter bar (matches GPRO's own Supporter-only
  // "Rep" filter column) - same "<th> label, no id" pattern as Weight above, confirmed in
@@ -701,7 +710,7 @@ if (h.includes('TrainingSession.asp')) return 'training';
  });
   const h1 = root.querySelector('h1.block');
   const driverName = h1 ? h1.textContent.replace(/Driver profile:/i, '').trim() : '';
-  return { concentration: conc, talent, aggressiveness: aggr, experience, techInsight: techI, stamina, charisma, motivation, weight, reputation, driverName };
+  return { concentration: conc, talent, aggressiveness: aggr, experience, techInsight: techI, stamina, charisma, motivation, weight, reputation, age, overall, driverName };
   } catch (e) { return null; }
   }
 
@@ -6996,7 +7005,31 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const form = doc.forms[plan.form] || doc.querySelector(`form[name="${plan.form}"]`);
  if (!form) return null;
  const diffs = [];
+ // Boost laps are a SET spread over three interchangeable boxes, not positional slots (user
+ // 2026-12-05: the banner claimed "page 0 → advisor 41 · page 41 → advisor 51 · page 51 → advisor 0"
+ // — box1=0/box2=41/box3=51 and box1=41/box2=51/box3=0 boost the SAME two laps, so the saved setup
+ // already matched and re-confirming would change nothing). Compare the non-zero laps as a sorted
+ // set and report at most one line.
+ const BOOST_RE = /^BoostLap\d+$/;
+ const boostNames = Object.keys(plan.fields || {}).filter((n) => BOOST_RE.test(n));
+ if (boostNames.length) {
+ const pageSet = [], planSet = [];
+ boostNames.forEach((name) => {
+ const el = form.elements[name];
+ let w = plan.fields[name];
+ if (w && typeof w === 'object' && 'ifEnabled' in w) w = w.ifEnabled;
+ const pv = el ? (parseInt(String(el.value).trim(), 10) || 0) : 0;
+ const wv = parseInt(String(w), 10) || 0;
+ if (pv > 0) pageSet.push(pv);
+ if (wv > 0) planSet.push(wv);
+ });
+ pageSet.sort((a, b) => a - b); planSet.sort((a, b) => a - b);
+ if (pageSet.join(',') !== planSet.join(',')) {
+ diffs.push({ name: 'Boost laps (as a set)', page: pageSet.join(', ') || 'none', plan: planSet.join(', ') || 'none' });
+ }
+ }
  Object.keys(plan.fields || {}).forEach((name) => {
+ if (BOOST_RE.test(name)) return; // handled as a set above
  let want = plan.fields[name];
  const el = form.elements[name];
  if (want && typeof want === 'object' && 'ifEnabled' in want) { if (!el || el.disabled) return; want = want.ifEnabled; }
@@ -8633,6 +8666,7 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   targetLeagues.map((l) => `<option value="${esc(l)}"${l === targetLeague ? ' selected' : ''}>${esc(l)}${l === league ? ' (current)' : ''}</option>`).join('') + `</select></div>`;
   if (targetLeague !== league) h += `<div style="font-size:9px;color:#f59e0b;margin-bottom:4px;">Targets, filters and scoring follow ${esc(targetLeague)}. GPRO only lets you sign drivers up to your current league's OA cap (${esc(league)}: ${((D.leagues || {})[league] || {}).driverMaxOA || '?'}), so a higher-OA ${esc(targetLeague)} driver can be signed once you are in ${esc(targetLeague)}.</div>`;
   sel = D.driverSelection && D.driverSelection[targetLeague];
+  h += currentDriverVsTargetsHtml(sel, targetLeague);
   h += mkSection(`Available Drivers (${drivers.length} cached - set filters below, then Apply/Scan to search the whole market)`,
   drivers.length ? mkShortlistSection(drivers, 'driId', sel && sel.targetOA, marketCash, targetLeague, 'driver', 'drivers', sel && Object.entries(sel.attributes)) : mkRec(emptyReason, 'warn'),
   'gpro-sec-market-drivers');
@@ -9689,6 +9723,45 @@ training: 'Parsing driver training data...',
  <button id="gpro-filterapply-${sectionId}" style="width:100%;margin-top:10px;background:${PALETTE.accent};color:#fff;border:none;padding:9px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;">Apply Filters</button>
  <div id="gpro-filterstatus-${sectionId}" style="font-size:9px;color:${PALETTE.textDim};margin-top:4px;"></div>
  </div>`;
+ }
+
+ // v6.46.2 (user 2026-12-05: "current driver attached, but can I not get a better one?"): the market
+ // advisor shows the manager's OWN driver against the chosen target league's sourced targets, so
+ // "is a replacement worth it?" is answered by the concrete gaps (stamina/age) rather than the OA
+ // number alone. Data comes from the last DriverProfile.asp visit (parseDriverProfileDOM, stale cache).
+ function currentDriverVsTargetsHtml(sel, targetLeague) {
+ const snap = getStaleData('/DriProfile');
+ const d = snap && snap.data ? snap.data : null;
+ if (!d || !sel || !sel.attributes) return '';
+ const fdefs = filterFieldsFor('driId');
+ const rows = [];
+ Object.entries(sel.attributes).forEach(([key, info]) => {
+ const v = d[key];
+ if (typeof v !== 'number' || !info || !info.target) return;
+ const fd = fdefs.find((f) => f.key === key);
+ let pass = null, thr = null;
+ if (fd) {
+ thr = fd.dir === 'max' ? parseMaxFromTarget(info.target) : parseMinFromTarget(info.target);
+ if (thr != null && thr > 0) pass = fd.dir === 'max' ? v <= thr : v >= thr;
+ }
+ rows.push({ key, label: fd ? fd.label : key, v, target: info.target, pass });
+ });
+ if (typeof d.age === 'number' && sel.maxAge) rows.push({ key: 'age', label: 'Age', v: d.age, target: '\u2264 ' + sel.maxAge, pass: d.age <= sel.maxAge });
+ if (!rows.length) return '';
+ const fails = rows.filter((r) => r.pass === false);
+ const cap = (typeof GPRO_DATA !== 'undefined' && GPRO_DATA.leagues && GPRO_DATA.leagues[targetLeague]) ? GPRO_DATA.leagues[targetLeague].driverMaxOA : null;
+ let t = '<table style="width:100%;border-collapse:collapse;font-size:10px;"><tr style="color:#60a5fa;font-weight:700;"><td>Attribute</td><td style="text-align:center;">Yours</td><td style="text-align:center;">' + esc(targetLeague) + ' target</td><td style="text-align:center;">Status</td></tr>';
+ rows.forEach((r) => {
+ const col = r.pass === true ? '#10b981' : r.pass === false ? '#ef4444' : '#6b7280';
+ const lbl = r.pass === true ? '\u2713' : r.pass === false ? '\u2717' : '\u00b7';
+ t += '<tr><td style="padding:2px;color:#d1d5db;">' + esc(r.label) + '</td><td style="text-align:center;color:#f9fafb;font-weight:700;">' + r.v + '</td><td style="text-align:center;color:#9ca3af;">' + esc(String(r.target)) + '</td><td style="text-align:center;color:' + col + ';font-weight:700;">' + lbl + '</td></tr>';
+ });
+ t += '</table>';
+ const who = esc(d.driverName || 'Your driver') + (typeof d.overall === 'number' ? ' (OA ' + d.overall + ')' : '');
+ t += '<div style="font-size:9px;color:' + (fails.length ? '#f59e0b' : '#10b981') + ';margin-top:4px;">' + (fails.length
+ ? who + ' misses ' + fails.length + ' ' + esc(targetLeague) + ' target' + (fails.length !== 1 ? 's' : '') + ': ' + fails.map((f) => f.label + ' ' + f.v + ' \u2192 ' + f.target).join(', ') + '. A replacement only has to beat those gaps' + (cap ? ' - the ' + esc(targetLeague) + ' OA cap is ' + cap : '') + '. Training can close stamina/concentration/experience; age can\'t be trained.'
+ : who + ' already meets every scored ' + esc(targetLeague) + ' target on file - a replacement would only add pace/age headroom.') + '</div>';
+ return mkSection('Your current driver vs ' + esc(targetLeague) + ' targets', t);
  }
 
  // Pure filter: keeps rows passing every field the user actually entered a value for. Fields
