@@ -18,11 +18,15 @@ function grabFn(name) {
   return src.slice(a, i + 1);
 }
 const line = (re) => { const l = src.split('\n').find((x) => re.test(x)); if (!l) throw new Error('line not found: ' + re); return l; };
+const region = (from, to) => { const a = src.indexOf(from); const b = src.indexOf(to, a); if (a < 0 || b < 0) throw new Error('region not found: ' + from); return src.slice(a, b); };
 const env = [line(/const TANK_MAX = /), line(/const PART_NAMES = /), line(/const PART_LVL_KEYS\s*=/), line(/const PART_WEAR_KEYS\s*=/),
   line(/const LAPS_PER_PERIOD_FALLBACK = /), line(/const LAPS_PER_PERIOD_CALIBRATION = /), line(/const LAST_STINT_SAFETY = /), line(/const PIT_RESERVE_LAPS = /), line(/const medianOf = /), line(/const WEATHER_MARGIN_MIN = /),
   ...['lookupGappTrack', 'gappLookupByName', 'gappFuelPerKm', 'gappCarPartLvl', 'gappCarPartWear', 'calcCarSetupGappSession', 'calcDriverWearFactor', 'numOrDefault',
     'wetFuelRatio', 'tyreWearLimit', 'weatherChangeEvidence', 'weatherChangeMarginLaps', 'analyzeWeather', 'rainStartEvidence', 'applyRaceStartWeather', 'buildPhaseFuelPlan', 'computeRaceFuelPlan',
-    'simulateSavedFuel', 'racePlanProblems', 'calcBoostLapSuggestion'].map(grabFn)].join('\n');
+    'simulateSavedFuel', 'racePlanProblems', 'calcBoostLapSuggestion',
+    // market ranking + page-vs-plan guard + home contract line (v6.46.0-4)
+    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScore', 'planPageDiff', 'parseHomeDriverContract'].map(grabFn),
+  region('const BASE_FILTER_FIELDS = [', 'function mkFilterBar')].join('\n');
 const D = global.GPRO_DATA, GPRO_DATA = D; // eslint-disable-line no-unused-vars
 const getRaceLog = () => [], logDebug = () => {}, logError = () => {}; // eslint-disable-line no-unused-vars
 const FUEL_BASE = { 'Very Low': 2.0, Low: 2.2, Medium: 2.4, High: 2.6, 'Very High': 2.8 }; // eslint-disable-line no-unused-vars
@@ -125,6 +129,37 @@ test('part wear model vs real S113 dry races', () => {
     PART_NAMES.forEach((n, i) => { if (fin[i] < 100) errs.push(Math.abs(fin[i] - st[i] - w[i] * df)); }); });
   const mae = errs.reduce((a, b) => a + b, 0) / errs.length;
   assert.ok(mae < 1.5, 'mean abs error ' + mae.toFixed(2));
+});
+
+// v6.46.2: BoostLap1..3 are a SET of lap numbers (GPRO treats the boxes as interchangeable). The old
+// positional compare raised a false "GPRO's SAVED values differ - this is not what will be raced".
+test('race setup: boost laps compare as a set, not by box position', () => {
+  const plan = { form: 'formQual', fields: { BoostLap1: 41, BoostLap2: 51, BoostLap3: 0 } };
+  const mkDoc = (vals) => ({ forms: { formQual: { elements: Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, { value: v, tagName: 'INPUT', type: 'text' }])) } } });
+  assert.strictEqual(planPageDiff(plan, mkDoc({ BoostLap1: '0', BoostLap2: '41', BoostLap3: '51' })).diffs.length, 0);
+  assert.strictEqual(planPageDiff(plan, mkDoc({ BoostLap1: '41', BoostLap2: '51', BoostLap3: '0' })).diffs.length, 0);
+  assert.strictEqual(planPageDiff(plan, mkDoc({ BoostLap1: '0', BoostLap2: '41', BoostLap3: '50' })).diffs.length, 1);
+});
+
+// v6.46.3: a missed sourced target costs points. The real case: OA-84/Exp-22 18yo ranked above the
+// manager's OA-109 driver because stamina carried the heaviest weight and nothing else gated.
+test('market score: the checklist-complete driver outranks one missing three targets', () => {
+  const dave = { concentration: 196, talent: 130, aggressiveness: 0, experience: 123, techInsight: 96, stamina: 10, charisma: 85, motivation: 240, weight: 78, reputation: 0, age: 35, overall: 109 };
+  const yan = { concentration: 164, talent: 112, aggressiveness: 0, experience: 22, techInsight: 25, stamina: 64, charisma: 37, motivation: 211, weight: 69, reputation: 0, age: 18, overall: 84 };
+  const row = (st, oa, age) => ({ OA: String(oa), age: String(age), salary: '$500.000', fullStats: st });
+  const pe = Object.entries(GPRO_DATA.driverSelection.Amateur.attributes);
+  const sd = recruitmentScore(row(dave, 109, 35), pe, 'Amateur', 'driId');
+  const sy = recruitmentScore(row(yan, 84, 18), pe, 'Amateur', 'driId');
+  assert.ok(sd > sy, 'expected ' + sd + ' > ' + sy);
+});
+
+// v6.46.4: the home page's office block is the only DOM source of the contract expiry.
+test('home page: driver contract line parses (name + races left + salary)', () => {
+  const txt = 'Driver: Dave Cooper\\tRaces left: 2\\n 94%\\tTraining »\\nOverall: 109\\tContract »\\nSalary: $520.000';
+  const c = parseHomeDriverContract({ innerText: txt });
+  assert.strictEqual(c.name, 'Dave Cooper');
+  assert.strictEqual(c.racesLeft, 2);
+  assert.strictEqual(c.salary, 520000);
 });
 `);
 console.log(`\n${passed} passed, ${failed} failed`);

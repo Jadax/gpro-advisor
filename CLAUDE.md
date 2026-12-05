@@ -16,6 +16,15 @@ Tampermonkey userscript for gpro.net. Two files: `GPRO_Strategy_Tool.user.js` (l
 
 `ARCHITECTURE.md` was retired 2026-07-29 (git history has it). Don't recreate running logs — durable knowledge goes here, compressed.
 
+The userscript starts with a **FILE MAP** comment listing every section banner in order (grep the banner, not a line number). Keep it in sync when adding/removing a major section — it is the navigation aid for the ~9.9k-line file.
+
+## Code hygiene (v6.46.5, user 2026-12-05: "hard-en, no duplication, remove unused things")
+
+- **Method**: a throwaway Node audit in the temp dir (not committed) — (1) function declarations vs references (no occurrence outside the declaration/tests = dead), (2) top-level consts with ≤1 reference, (3) duplicate function declarations/names, (4) identical function bodies after comment/whitespace normalization, (5) `console.*`/`debugger` leftovers, (6) `GM_xmlhttpRequest` calls vs `timeout: NET_TIMEOUT_MS`, (7) `parseInt(x) || default` spots. Re-run that pattern before any large refactor; it found everything below.
+- Removed: `adjustCompoundForMixed` (dead duplicate of `calcMixedRaceFuel`'s job), `dryCompounds`, `setupStr`, `RACE_POINTS`, `maxRaceBonus`/`maxChampBonus` (unused cap computations in the Offer Advisor), `recChampBonus`; renamed the Testing advisor's local `stopsFor` to `testStopsFor` (name shadowed the tyre-strategy one); `partWearCalibration`'s private `median` copy replaced by the shared `medianOf`; stale "TOKEN MODAL" banner → SETTINGS MODAL; stale "API response formats" banner → DOM parse.
+- `tests/plan.test.js` now also extracts the market/page-guard helpers (`region()` helper + `filterFieldsFor` block) and guards three shipped bugs: boost-lap set comparison, missed-target scoring, home contract parsing (15 tests total).
+- Data keys with no code reader (`scrapedRaceData`, `s112Season*`, `seasonCTR`/`seasonPHA` fallbacks) are **deliberate historical record** — kept, documented in the data file; don't "clean" them without asking.
+
 ## Architecture
 
 1. **Data resolution**: `getDataDomOnly(endpoint, domParseFn?)` = live DOM parse (persisted) → long-lived captured copy (`getStaleData`, marked `__stale`) → null. **No API tier**: the token client (`apiGet`, `getDataSmart`, call budget, token UI, `/Office`) was removed v6.28.2 at the user's request — nothing was being read through it any more. Own driver ID comes from gpro.asp's driver link (`gpro_own_driver_id`), TD from the cached `/TDProfile`, tyre supplier from Suppliers.asp's `activeSupplierName`, league from page group links (else the last captured group). GPRO's OpenAPI spec (`gpro-public-api.yml`, cited in older code comments as a field-name source) was deleted 2026-10-31 to keep the project lean — `git show 3b87890:gpro-public-api.yml` if ever needed. Reference spreadsheets (Heino, MASTER/planner) live outside the repo; their facts are folded into CLAUDE.md/gpro-data.js.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.46.4
+// @version 6.46.5
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -36,11 +36,45 @@
 // @run-at document-idle
 // ==/UserScript==
 
-// GPRO Strategy Tool v6.16.1
+// GPRO Strategy Tool
 // Made with ❤ by Tushant Sharma
 // A comprehensive strategy tool for Grand Prix Racing Online providing
 // fuel calculations, tyre strategy, car setup recommendations,
-// weather analysis, and car parts wear prediction.
+// weather analysis, and car parts wear prediction. The version lives in
+// the @version tag above (Tampermonkey only auto-updates on a higher version).
+//
+// FILE MAP (grep a banner to jump; line numbers drift, this list doesn't):
+//   STORAGE / PAGE-DATA CACHE ........ GM-value cache + stale-data resolver (getDataDomOnly)
+//   PAGE DETECTION ................... detectPage() URL router
+//   INLINE STYLE HELPERS ............. PALETTE / ST / mkSection / mkRow / mkRec / bars
+//   WEATHER DATA EXTRACTION .......... buildLivePracticeDOM, scrapeSessionTempsFromDOM
+//   WEATHER STRATEGY ................. analyzeWeather (+ raceProfile/phases), fuel plan
+//                                      (computeRaceFuelPlan/buildPhaseFuelPlan), boost pick,
+//                                      tyre strategy (calcTyreStrategyGapp, stopsFor)
+//   CAR SETUP CALCULATOR ............. calcCarSetupSmart / calcCarSetupGappSession
+//   ELITE-LEVEL SETUP HELPERS ........ calcHappyRange, margin of acceptance
+//   CAR PARTS WEAR PREDICTOR ......... calcPartsWear, gappPartRaceWear (own + GAPP models)
+//   RACE LOG + SELF-CALIBRATION ...... parseRaceAnalysisText, saveRaceRecord, *_Calibration,
+//                                      raceReview, engineLearningStatus
+//   UPDATE CAR DOM PARSER ............ parseUpdateCarDOM, cacheCarFromUpdateCar
+//   CAR UPGRADE RECOMMENDER .......... analyzeCar (recommend only failing parts)
+//   RENDER: QUALIFY .................. renderQualify (Q1/Q2 plans, fuel rec, risk)
+//   RENDER: RACE SETUP ............... renderRaceSetup (F&T plan, boost, weather, risks)
+//   RENDER: UPDATE CAR ............... renderUpdateCar
+//   SETTINGS MODAL ................... showSettingsModal, renderHome triggers
+//   RENDER: HOMEPAGE ................. renderHome dashboard (freshness, money plan, learning)
+//   RENDER: STAFF & FACILITIES ....... renderStaff
+//   AUTOPILOT ........................ publishPlan / fillForm / runFrameStep / tab run / verify
+//   RENDER: RACE LOG ................. renderRaceAnalysis (RaceAnalysis.asp)
+//   RENDER: TESTING .................. renderTesting, calcTestingPlan
+//   RENDER: TRAINING ................. renderTraining
+//   RENDER: DRIVER / TD MARKET ....... renderMarketPage, mkShortlistSection, filters, scan
+//   CACHED CAR DATA .................. getCachedCarData, parseHomeMoneyDOM, contract warning
+//   RENDER: DRIVER OFFER ............. renderDriverOffer (place-your-offer form)
+//   INIT + SEASON OVERVIEW ........... init() router, D.seasons lookups
+//   RENDER: NEGOTIATE / SPONSORS ..... renderNegotiateSponsor, renderSponsorOverview
+//   RENDER: DRIVER & TD MARKET MENU .. renderMarketOverview (menu command)
+
 
 (function () {
  'use strict';
@@ -482,7 +516,7 @@ if (h.includes('TrainingSession.asp')) return 'training';
  }
 
  // ============================================================
- // WEATHER DATA EXTRACTION (handles multiple API response formats)
+ // WEATHER DATA EXTRACTION (DOM parse + legacy snapshot formats)
  // ============================================================
  function extractWeather(practice) {
  if (!practice) return null;
@@ -2182,23 +2216,6 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
 
 
 
- // Adjust a single compound's strategy for mixed conditions.
- // Returns { stops, fuelPerStint, totalFuel, mixedFuelInfo } with weather-transition stops added.
- function adjustCompoundForMixed(compoundResult, raceProfile, totalLaps, fuelPerLapDry, fuelPerLapWet, totalFuelBase) {
- if (!raceProfile || raceProfile.type === 'dry') return null; // no adjustment needed
- const weatherStops = raceProfile.transitions.length;
- if (weatherStops === 0) return null;
- // For Rain compound: already wet, no weather stops needed
- if (compoundResult.isRain) return null;
- // For dry compounds: stops = max(GAPP stops, weather stops)
- // because you MUST pit at each weather transition to switch compound
- const origStops = compoundResult.stops;
- const adjStops = Math.max(origStops, weatherStops);
- // Recalculate fuel split across phases
- const mixedFuel = calcMixedRaceFuel(raceProfile, totalLaps, parseFloat(compoundResult.fuelPerStint || 0) / (parseInt(compoundResult.lapsPerStint) || 1), fuelPerLapWet);
- return { adjStops, origStops, weatherStops, totalFuel: mixedFuel.totalFuel, mixedFuel };
- }
-
  // ============================================================
  // TYRE STRATEGY (based on real GPRO mechanics)
  // Formula: Total Lost Time = TCD + FLD + Pits
@@ -2290,7 +2307,6 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
 
  // === COMPOUND ANALYSIS ===
  const results = [];
- const dryCompounds = ['Extra Soft', 'Soft', 'Medium', 'Hard'];
 
   // Total race fuel with 3% safety margin — use mixed calculation when available
   const analyzeM = analyzeWeather(weather, laps, estimateLapsPerWeatherPeriod(track));
@@ -3495,13 +3511,12 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  races++;
  rows.forEach((r, i) => { if (r.ratio != null) perPart[i].push(r.ratio); });
  });
- const median = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
  // LEARNING RAMP (v6.46.0, user 2026-12-04: "learning after every race"): the correction starts
  // with the FIRST measured race instead of waiting for 3. Each part blends its median observed/
  // predicted ratio toward 1.0 by that part's own confidence (1/3 of the measured offset after one
  // race, 2/3 after two, the full honest median from three on) - so a single noisy race nudges
  // predictions a little rather than swinging them, and later races take over smoothly.
- const rawFactors = perPart.map(median);
+ const rawFactors = perPart.map(medianOf);
  const factors = rawFactors.map((raw, i) => (raw == null ? null : 1 + (raw - 1) * Math.min(1, perPart[i].length / MIN_WEAR_CAL_RACES)));
  const known = rawFactors.filter((v) => v != null);
  const avg = known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
@@ -5709,7 +5724,6 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  }
  }
   // Copy setup buttons
-  const setupStr = `FW=${setup.Race['Front Wing']} RW=${setup.Race['Rear Wing']} E=${setup.Race['Engine']} B=${setup.Race['Brakes']} G=${setup.Race['Gearbox']} S=${setup.Race['Suspension']}`;
   setupHtml += `<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;">`;
   setupHtml += `<button id="gpro-copy-race" style="background:#10b981;color:#fff;border:none;padding:4px 8px;border-radius:4px;cursor:pointer;font-size:10px;">📋 Copy Race Setup</button>`;
   setupHtml += `<button id="gpro-copy-q1" style="background:#3b82f6;color:#fff;border:none;padding:4px 8px;border-radius:4px;cursor:pointer;font-size:10px;">📋 Copy Q1</button>`;
@@ -6425,7 +6439,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
   }
 
  // ============================================================
- // TOKEN MODAL
+ // SETTINGS MODAL
  // ============================================================
   function showSettingsModal() {
   const old = document.getElementById('gpro-settings-modal');
@@ -7282,7 +7296,6 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  // Race points 10-8-6-5-4-3-2-1 for P1-P8: reproduces every top-5 total in Rookie-40 S113 after 5
  // races (e.g. 1,4,4,1,3 = 36; 7,1,3,2,4 = 31; 5,2,1,4,8 = 28). Rules 7.1: top 3 of every non-Elite
  // group are promoted.
- const RACE_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
  const PROMOTION_SPOTS = 3;
  function parseStandings(doc, ownIdm) {
  const rows = [];
@@ -8310,7 +8323,7 @@ ${pagePlans.length ? `<div class="btns"><button class="btn" data-a="fill">Fill t
   const wearLevel = 2; // 'Medium' default — Testing.asp doesn't expose the track's wear rating
   const rTemp = 25;
 
-  function stopsFor(tyreTypeIdx, wetFactor) {
+  function testStopsFor(tyreTypeIdx, wetFactor) {
   const productFactors = Math.pow(sc.trackWearLevelExp, wearLevel) * Math.pow(sc.tempExp, rTemp) * Math.pow(sc.supplierExp, 0) *
   Math.pow(sc.tyreTypeExp, tyreTypeIdx) * Math.pow(sc.suspensionExp, 5) * Math.pow(sc.aggressivenessExp, 50) *
   Math.pow(sc.experienceExp, 50) * Math.pow(sc.weightExp, 75);
@@ -8330,7 +8343,7 @@ ${pagePlans.length ? `<div class="btns"><button class="btn" data-a="fill">Fill t
   { name: 'Medium', idx: 2, wetFactor: 1 },
   { name: 'Hard', idx: 3, wetFactor: 1 },
   { name: 'Rain', idx: sc.rainTyreTypeIndex, wetFactor: 0.73 },
-  ].map(c => `<div style="${ST.row}"><span style="${ST.label}">${esc(c.name)}</span><span style="${ST.value}">${stopsFor(c.idx, c.wetFactor)} stop(s)</span></div>`).join('');
+  ].map(c => `<div style="${ST.row}"><span style="${ST.label}">${esc(c.name)}</span><span style="${ST.value}">${testStopsFor(c.idx, c.wetFactor)} stop(s)</span></div>`).join('');
   fuelHtml += '</div>';
   h += mkSection('Expected fuel & tyre wear (D.gapp)', fuelHtml + `<span style="font-size:9px;color:${PALETTE.textDim};">Neutral driver/car baseline (conc 100/aggr 50/exp 50/TI 50, susp L5, 25°C). The race stand uses your real driver/car/supplier.</span>`);
 
@@ -8871,8 +8884,6 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   //   max championship bonus        = floor(managersCash / 2)  (Elite-only field)
   //   salary outside 0.3x..5x of the ask triggers a "please confirm"
   //   signing fee < 0.3x salary warns; signing fee must be < 3.0x salary (tooltip)
-  const maxRaceBonus = Math.floor(cash / 17);
-  const maxChampBonus = Math.floor(cash / 2);
 
   // Driver/ask/competition/offer-cost detail cards removed from the visible panel per explicit
   // user request 2026-07-31 ("pointless waste... I only need the recommended offers part") -
@@ -8918,7 +8929,6 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   const recPodiumBonus = BONUS_TOKEN;
   const recPointBonus = BONUS_TOKEN;
   const recRaces = 17;
-  const recChampBonus = 0;
 
   // Budget check: total season commitment = salary*races + fee + offer cost.
   const total = recSalary * recRaces + recSignFee + offer.offerCost;
