@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.1
+// @version 6.47.2
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -3607,6 +3607,10 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  if (drv) {
  const v = ints(drv[1].replace(/\([^)]*\)/g, ' '), 11);
  if (v.length === 11) rec.driver = { oa: v[0], con: v[1], tal: v[2], agr: v[3], exp: v[4], tei: v[5], sta: v[6], cha: v[7], mot: v[8], rep: v[9], wei: v[10] };
+ // v6.47.2: the driver's name heads the attributes row ("Dave Cooper 89 174 ...") - stored so
+ // results can be grouped per driver for score calibration (driverOutcomeLedger).
+ const nm = drv[1].match(/([A-Z][A-Za-z'.-]+(?:\s+[A-Z][A-Za-z'.-]+){1,2})\s+\d+\s+\d+/);
+ if (nm) rec.driverName = nm[1].trim();
  }
  const setup = t.match(/\bRace\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(Extra Soft|Soft|Medium|Hard|Rain)/i);
  if (setup) rec.raceSetup = { fw: +setup[1], rw: +setup[2], eng: +setup[3], bra: +setup[4], gear: +setup[5], susp: +setup[6], tyres: setup[7] };
@@ -7314,6 +7318,13 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  dropFrom, dropPts: dropFrom ? at(dropFrom) : null, abovePts: dropFrom ? at(dropFrom - 1) : null,
  leader: at(1), lastPromoted: at(PROMOTION_SPOTS), firstOut: at(PROMOTION_SPOTS + 1), at: Date.now() };
  GM_setValue('gpro_standing', JSON.stringify(standing));
+ // Short history (one entry per race weekend) for the points-rate projection.
+ try {
+ const hist = JSON.parse(GM_getValue('gpro_standing_history', '[]')) || [];
+ const entry = { at: Date.now(), racesDone: standing.racesDone, pos: standing.pos, points: standing.points, dropPts: standing.dropPts };
+ if (hist.length && hist[hist.length - 1].racesDone === entry.racesDone) hist[hist.length - 1] = entry; else hist.push(entry);
+ GM_setValue('gpro_standing_history', JSON.stringify(hist.slice(-20)));
+ } catch (e) {}
  return standing;
  }
 
@@ -7334,6 +7345,20 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const dropPts = typeof st.dropPts === 'number' ? st.dropPts : null;
  const abovePts = typeof st.abovePts === 'number' ? st.abovePts : null;
  const debt = cash != null && cash < 0;
+ // Points-rate projection: with at least two captures on different race weekends we know how fast
+ // the drop line itself is scoring; extend that to the remaining rounds. Own heuristic, labelled.
+ let projection = null;
+ try {
+ const hist = (JSON.parse(GM_getValue('gpro_standing_history', '[]')) || []).filter((h) => h && typeof h.racesDone === 'number' && typeof h.points === 'number' && typeof h.dropPts === 'number');
+ const first = hist[0], last = hist[hist.length - 1];
+ if (first && last && last.racesDone > first.racesDone) {
+ const span = last.racesDone - first.racesDone;
+ const myRate = (last.points - first.points) / span;
+ const lineRate = (last.dropPts - first.dropPts) / span;
+ const remaining = Math.max(0, 17 - last.racesDone);
+ projection = { myRate, lineRate, remaining, gap: (last.points + myRate * remaining) - (last.dropPts + lineRate * remaining) };
+ }
+ } catch (e) { projection = null; }
  let row, tone;
  if (debt) {
  row = mkRow('Status', '<span style="color:#ef4444;font-weight:700;">NEGATIVE BALANCE — automatic relegation</span>') + mkRow('Drop zone', 'Fix the balance first — GPRO relegates debtors even from a safe position.');
@@ -7352,6 +7377,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  mkRow('Position', 'P' + st.pos + ' of ' + size + ' — relegation starts at P' + dropFrom + ' (bottom 15)' + (cushion != null ? ` · you ${pts} pts vs ${dropPts} on the line` : ''));
  tone = 'good';
  }
+ if (projection) row += mkRow('Projection', (projection.gap >= 0 ? 'gap ' : 'DEFICIT ') + Math.abs(projection.gap).toFixed(1) + ' pts by the flag' + (projection.remaining ? ' (' + projection.remaining + ' race' + (projection.remaining !== 1 ? 's' : '') + ' left; you +' + projection.myRate.toFixed(1) + '/race vs the line +' + projection.lineRate.toFixed(1) + '/race)' : ' (season complete)') + ' — keep scoring at least as fast as the drop line.');
  return mkSection('Relegation safety', row + mkRec(tone === 'bad' ? 'Priority: survive. Points money is paid per race; finishing races (even outside the points) is worth more than DNFs, and the car must not break. Debt relegates regardless of position.' : 'You can spend and develop: relegation only takes the bottom 15. Points money still rewards finishing every race.', tone === 'bad' ? 'bad' : 'info') +
  `<div style="font-size:9px;color:#6b7280;margin-top:4px;">From the standings capture (P${st.pos}, ${st.points ?? '?'} pts${size ? `, group of ${size}` : ''}) and GPRO rules (bottom 15 relegate; negative balance relegates). Own summary, not a game prediction.</div>`);
  }
@@ -8711,6 +8737,7 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   if (targetLeague !== league) h += `<div style="font-size:9px;color:#f59e0b;margin-bottom:4px;">Targets, filters and scoring follow ${esc(targetLeague)}. GPRO only lets you sign drivers up to your current league's OA cap (${esc(league)}: ${((D.leagues || {})[league] || {}).driverMaxOA || '?'}), so a higher-OA ${esc(targetLeague)} driver can be signed once you are in ${esc(targetLeague)}.</div>`;
   sel = D.driverSelection && D.driverSelection[targetLeague];
   h += currentDriverVsTargetsHtml(sel, targetLeague);
+ if (sel) h += driverOutcomeHtml(Object.entries(sel.attributes), targetLeague);
   h += mkSection(`Available Drivers (${drivers.length} cached - set filters below, then Apply/Scan to search the whole market)`,
   drivers.length ? mkShortlistSection(drivers, 'driId', sel && sel.targetOA, marketCash, targetLeague, 'driver', 'drivers', sel && Object.entries(sel.attributes)) : mkRec(emptyReason, 'warn'),
   'gpro-sec-market-drivers');
@@ -9845,6 +9872,53 @@ training: 'Parsing driver training data...',
  ? who + ' misses ' + fails.length + ' ' + esc(targetLeague) + ' target' + (fails.length !== 1 ? 's' : '') + ': ' + fails.map((f) => f.label + ' ' + f.v + ' \u2192 ' + f.target).join(', ') + '. A replacement only has to beat those gaps' + (cap ? ' - the ' + esc(targetLeague) + ' OA cap is ' + cap : '') + '. Training can close stamina/concentration/experience; age can\'t be trained.'
  : who + ' already meets every scored ' + esc(targetLeague) + ' target on file - a replacement would only add pace/age headroom.') + '</div>';
  return mkSection('Your current driver vs ' + esc(targetLeague) + ' targets', t);
+ }
+
+ // v6.47.2: per-driver outcome evidence. Fit predicts competitiveness from PRE-signing attributes;
+ // this ledger records what each logged driver actually delivered (points/race, average finish/grid,
+ // best) from race reports that carry the driver's name. Once there are >=3 races on >=2 different
+ // drivers in the same league, the Now/Ceiling weights can be re-fitted against this evidence - until
+ // then nothing is auto-fitted (one driver's races say nothing about the weights).
+ const RACE_POINTS_TABLE = [10, 8, 6, 5, 4, 3, 2, 1];
+ function driverOutcomeLedger() {
+ const byName = new Map();
+ getRaceLog().forEach((rec) => {
+ if (!rec || !rec.driverName || typeof rec.finishPos !== 'number') return;
+ const e = byName.get(rec.driverName) || { name: rec.driverName, races: 0, points: 0, finishSum: 0, gridSum: 0, gridN: 0, best: null };
+ e.races++;
+ e.points += RACE_POINTS_TABLE[rec.finishPos - 1] || 0;
+ e.finishSum += rec.finishPos;
+ if (typeof rec.startPos === 'number') { e.gridSum += rec.startPos; e.gridN++; }
+ if (e.best == null || rec.finishPos < e.best) e.best = rec.finishPos;
+ byName.set(rec.driverName, e);
+ });
+ return Array.from(byName.values()).map((e) => ({
+ name: e.name, races: e.races, points: e.points, ptsPerRace: e.points / e.races,
+ avgFinish: e.finishSum / e.races, avgGrid: e.gridN ? e.gridSum / e.gridN : null, best: e.best,
+ })).sort((a, b) => b.races - a.races);
+ }
+ function driverOutcomeHtml(priorityEntries, league) {
+ const rows = driverOutcomeLedger();
+ if (!rows.length) return '';
+ let t = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;"><tr style="color:#60a5fa;font-weight:700;"><td style="padding:3px;">Driver</td><td style="text-align:center;">Races</td><td style="text-align:center;">Pts/race</td><td style="text-align:center;">Avg finish</td><td style="text-align:center;">Avg grid</td><td style="text-align:center;">Best</td></tr>';
+ rows.forEach((r) => {
+ t += '<tr><td style="padding:3px;color:#d1d5db;">' + esc(r.name) + '</td><td style="text-align:center;color:#9ca3af;">' + r.races + '</td><td style="text-align:center;color:#f9fafb;font-weight:700;">' + r.ptsPerRace.toFixed(1) + '</td><td style="text-align:center;color:#9ca3af;">P' + r.avgFinish.toFixed(1) + '</td><td style="text-align:center;color:#9ca3af;">' + (r.avgGrid != null ? 'P' + r.avgGrid.toFixed(1) : '—') + '</td><td style="text-align:center;color:#9ca3af;">P' + r.best + '</td></tr>';
+ });
+ t += '</table></div>';
+ // Current driver: predicted Now vs observed points/race (the calibration signal).
+ const snap = getStaleData('/DriProfile');
+ const d = snap && snap.data ? snap.data : null;
+ if (d && d.driverName && priorityEntries && league && typeof recruitmentScores === 'function') {
+ const row = rows.find((r) => r.name === d.driverName);
+ if (row) {
+ const sc = recruitmentScores({ age: d.age, salary: '', fullStats: { concentration: d.concentration, talent: d.talent, aggressiveness: d.aggressiveness, experience: d.experience, techInsight: d.techInsight, stamina: d.stamina, charisma: d.charisma, motivation: d.motivation, weight: d.weight } }, priorityEntries, league, 'driId');
+ if (sc) {
+ t += '<div style="font-size:9px;color:#9ca3af;margin-top:4px;">Current driver: <b>Now ' + sc.now + '</b> (predicted from his attributes) vs <b>' + row.ptsPerRace.toFixed(1) + ' pts/race</b> observed over ' + row.races + ' race' + (row.races !== 1 ? 's' : '') + ' - that comparison is what re-fits the weights once more drivers have raced.</div>';
+ }
+ }
+ }
+ t += '<div style="font-size:9px;color:#6b7280;margin-top:4px;">Built from race reports that carry the driver name (from the race-analysis attributes row). Nothing is auto-fitted yet: at least 3 races on 2 different drivers are needed before the Now/Ceiling weights can be challenged by evidence.</div>';
+ return mkSection('Driver outcome log', t);
  }
 
  // Pure filter: keeps rows passing every field the user actually entered a value for. Fields

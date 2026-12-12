@@ -25,10 +25,12 @@ const env = [line(/const TANK_MAX = /), line(/const PART_NAMES = /), line(/const
     'wetFuelRatio', 'tyreWearLimit', 'weatherChangeEvidence', 'weatherChangeMarginLaps', 'analyzeWeather', 'rainStartEvidence', 'applyRaceStartWeather', 'buildPhaseFuelPlan', 'computeRaceFuelPlan',
     'simulateSavedFuel', 'racePlanProblems', 'calcBoostLapSuggestion',
     // market ranking + page-vs-plan guard + home contract line (v6.46.0-4)
-    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract'].map(grabFn),
+    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract', 'driverOutcomeLedger'].map(grabFn),
+  line(/const RACE_POINTS_TABLE = /),
   region('const BASE_FILTER_FIELDS = [', 'function mkFilterBar')].join('\n');
 const D = global.GPRO_DATA, GPRO_DATA = D; // eslint-disable-line no-unused-vars
-const getRaceLog = () => [], logDebug = () => {}, logError = () => {}; // eslint-disable-line no-unused-vars
+let RACE_LOG_STUB = []; // eslint-disable-line prefer-const
+const getRaceLog = () => RACE_LOG_STUB, logDebug = () => {}, logError = () => {}; // eslint-disable-line no-unused-vars
 const FUEL_BASE = { 'Very Low': 2.0, Low: 2.2, Medium: 2.4, High: 2.6, 'Very High': 2.8 }; // eslint-disable-line no-unused-vars
 const RISK_RAIN_WATCH = 20; // eslint-disable-line no-unused-vars
 let failed = 0, passed = 0;
@@ -165,6 +167,27 @@ test('home page: driver contract line parses (name + races left + salary)', () =
   assert.strictEqual(c.name, 'Dave Cooper');
   assert.strictEqual(c.racesLeft, 2);
   assert.strictEqual(c.salary, 520000);
+});
+
+// v6.47.2: the driver outcome ledger is the evidence base for eventually re-fitting the market
+// score's Now/Ceiling weights. Points/race and finish averages must be grouped per driver name.
+test('driver outcome ledger groups results per driver', () => {
+  RACE_LOG_STUB = [
+    { driverName: 'A Driver', startPos: 5, finishPos: 3 }, { driverName: 'A Driver', startPos: 3, finishPos: 1 }, { driverName: 'A Driver', startPos: 4, finishPos: 2 },
+    { driverName: 'B Driver', startPos: 10, finishPos: 9 },
+    { driverName: 'A Driver', startPos: 1, finishPos: null }, // no result -> ignored
+  ];
+  const rows = driverOutcomeLedger();
+  assert.strictEqual(rows.length, 2);
+  assert.strictEqual(rows[0].name, 'A Driver');
+  assert.strictEqual(rows[0].races, 3);
+  assert.strictEqual(rows[0].points, 6 + 10 + 8);
+  assert.strictEqual(rows[0].ptsPerRace, 8);
+  assert.strictEqual(rows[0].avgFinish, 2);
+  assert.strictEqual(rows[0].avgGrid, 4);
+  assert.strictEqual(rows[0].best, 1);
+  assert.strictEqual(rows[1].name, 'B Driver');
+  assert.strictEqual(rows[1].ptsPerRace, 0);
 });
 `);
 console.log(`\n${passed} passed, ${failed} failed`);
