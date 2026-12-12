@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.46.6
+// @version 6.46.7
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -9809,7 +9809,7 @@ training: 'Parsing driver training data...',
  // the most candidates, then the closest candidates (most filters passed, then best OA) with each
  // value marked pass/fail - so the search is tunable instead of a dead end. Read-only: applies
  // nothing, still the same filter rules (unknown attribute = not a fail, same as applyCustomFilters).
- function zeroResultHtml(rows, idKey, values) {
+ function zeroResultHtml(rows, idKey, values, priorityEntries, league) {
  const fields = filterFieldsFor(idKey);
  const active = fields.filter((f) => values[f.key] !== undefined && values[f.key] !== '');
  const passField = (r, f) => {
@@ -9835,7 +9835,7 @@ training: 'Parsing driver training data...',
  : ['leadership', 'mechanics', 'electronics', 'aerodynamics', 'pitCoord', 'motivation'];
  t += `<div style="font-size:10px;color:#f59e0b;font-weight:600;margin:8px 0 2px;">Closest matches (most filters passed)</div>`;
  let tab = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;">';
- tab += '<tr style="color:#60a5fa;font-weight:700;"><td>Name</td><td>OA</td><td>Age</td><td>Salary</td><td>Filters</td>' + attrKeys.map((k) => `<td>${k.slice(0, 3)}</td>`).join('') + '</tr>';
+ tab += '<tr style="color:#60a5fa;font-weight:700;"><td>Name</td><td>OA</td><td>Age</td><td>Salary</td><td>Fit</td><td>Filters</td>' + attrKeys.map((k) => `<td>${k.slice(0, 3)}</td>`).join('') + '</tr>';
  closest.forEach(({ r, n }) => {
  const nameCell = (idKey === 'driId' && r.driId) ? `<a href="DriverProfile.asp?ID=${r.driId}" style="color:#d1d5db;text-decoration:underline;">${esc(r.name)}</a>` : esc(r.name);
  const attrCells = attrKeys.map((k) => {
@@ -9845,11 +9845,13 @@ training: 'Parsing driver training data...',
  const ok = passField(r, f);
  return `<td style="text-align:center;color:${ok ? '#10b981' : '#ef4444'};">${v}</td>`;
  }).join('');
- tab += `<tr><td style="color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.age}</td><td style="text-align:center;color:#9ca3af;">${r.salary || '—'}</td><td style="text-align:center;color:#f9fafb;">${n}/${active.length}</td>${attrCells}</tr>`;
+ const sc = (typeof recruitmentScore === 'function' && priorityEntries && league) ? recruitmentScore(r, priorityEntries, league, idKey) : null;
+ const scColor = sc == null ? '#6b7280' : sc >= 60 ? '#10b981' : sc >= 35 ? '#f59e0b' : '#ef4444';
+ tab += `<tr><td style="color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.age}</td><td style="text-align:center;color:#9ca3af;">${r.salary || '—'}</td><td style="text-align:center;color:${scColor};font-weight:700;">${sc == null ? '—' : sc}</td><td style="text-align:center;color:#f9fafb;">${n}/${active.length}</td>${attrCells}</tr>`;
  });
  tab += '</table></div>';
  t += tab;
- t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). Attribute columns fill in only for candidates whose profile was scanned.</div>`;
+ t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). Fit = the league Match Score (weights, missed-target penalties, age/weight/salary) — the best "is this candidate better for me" number. Attribute columns fill in only for candidates whose profile was scanned.</div>`;
  t += `<button id="gpro-zero-relax" style="width:100%;margin-top:8px;background:#374151;color:#d1d5db;border:none;padding:7px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">Show the best-ranked candidates anyway (clear the attribute minimums)</button>`;
  }
  return t;
@@ -9942,13 +9944,13 @@ training: 'Parsing driver training data...',
  }
  }
  const filterDefaults = { oaMin: oaBandMin, oaMax: oaBandMax };
- // v6.46.0: choosing for a FUTURE league (Amateur targets while still signing in Rookie) used to
- // pre-fill the future league's attribute floors as hard gates — Con 180+/Exp 120+/Sta 85+ can't
- // be met by ANYONE the current 85-OA cap lets you sign (the user's own OA-89 driver misses Con and
- // Exp), so every scan ended with "no drivers fit". For a future league the same targets now RANK
- // every candidate (Match Score) instead of gating; typing a value into the bar still gates on it.
+ // Choosing for a FUTURE league (Amateur targets while still signing in Rookie): the target league's
+ // numeric floors are pre-filled as VALUES, per explicit user request 2026-12-12 ("I need the filter
+ // to have the numbers per league to be there - I had to put the numbers in"). They gate when
+ // applied; since the current league's OA cap can make them unreachable, a zero result is handled by
+ // the closest-matches table + "show best-ranked anyway" button instead of a silent empty list.
  const futureLeague = cfgLabel === 'driver' && !!marketSigningLeague && marketSigningLeague !== league;
- if (!futureLeague) floors.forEach(([k, , m]) => { filterDefaults[k] = m; });
+ floors.forEach(([k, , m]) => { filterDefaults[k] = m; });
  if (cfgLabel === 'driver' && capMaxAge) filterDefaults.age = capMaxAge;
  // Salary default removed 2026-08-13 (explicit user request) - field still exists and works,
  // just starts blank/"any" instead of pre-filled from the league's sourced maxSalary cap.
@@ -9958,28 +9960,20 @@ training: 'Parsing driver training data...',
  // elsewhere) - this is a manually-requested starting value, same editable/clearable field as
  // everything else.
   // 2026-11-05: an experienced manager's guidance (via the user) put the bar at 180+, so the
-  // default follows the league entry's own floor when it has one. A future-league search skips it:
-  // 200 is unreachable inside the current league's OA cap and would empty the list again.
+  // default follows the league entry's own floor when it has one (the future-league pre-fill now
+  // supplies it too). Only leagues with no concentration target get this manual fallback.
   if (cfgLabel === 'driver' && !futureLeague && filterDefaults.concentration == null) filterDefaults.concentration = 200;
   // Talent default added 2026-08-14 (explicit user request: "driver talent needs to be at least a
   // 100 - so going forward add that to the driver market filter"). Same class as the concentration
   // default above - talent has no trustworthy numeric floor from the league sources (see the
   // "no trustworthy numeric target" concentration note), so this is a manually-requested starting
   // value, same editable/clearable field as everything else.
-  if (cfgLabel === 'driver') filterDefaults.talent = 100;
+  if (cfgLabel === 'driver' && filterDefaults.talent == null) filterDefaults.talent = 100;
  h += `<div style="font-size:9px;color:#9ca3af;margin-bottom:6px;">${floorNote}</div>`;
  if (bandClampNote) h += `<div style="font-size:9px;color:${VERDICT.warn};margin-bottom:6px;">${bandClampNote}</div>`;
- if (futureLeague) h += `<div style="font-size:9px;color:${VERDICT.info};margin-bottom:6px;">Choosing for ${esc(league)} while signing in ${esc(marketSigningLeague)}: the ${esc(league)} targets appear as grey placeholders and RANK every candidate (Match Score) rather than gate them — no driver you can sign yet meets them all. Type a value into a field to gate on it.</div>`;
- // Placeholders carry the target strings ('180+', '85+', '0-49') so the bar visibly shows what
- // Amateur expects even when nothing gates.
- let filterHints = null;
- if (futureLeague) {
- filterHints = {};
- (priorityEntries || []).forEach(([key, info]) => { if (info && info.target != null) filterHints[key] = info.target; });
- if (capMaxAge) filterHints.age = '≤' + capMaxAge;
- }
- h += mkFilterBar(sectionId, idKey, filterDefaults, filterHints, futureLeague
- ? `Filters for a ${esc(league)} driver you can sign in ${esc(marketSigningLeague)}. Field placeholders are the ${esc(league)} targets (reference only — they rank, they don't gate); type a number to enforce it.`
+ if (futureLeague) h += `<div style="font-size:9px;color:${VERDICT.info};margin-bottom:6px;">Choosing for ${esc(league)} while signing in ${esc(marketSigningLeague)}: the bar starts with the ${esc(league)} targets (editable — clear any field to drop that constraint). A driver you can sign in ${esc(marketSigningLeague)} may not meet them all; if none pass, the panel shows the closest matches and which constraint each one misses, and the "show best-ranked anyway" button clears the attribute minimums.</div>`;
+ h += mkFilterBar(sectionId, idKey, filterDefaults, null, futureLeague
+ ? `Filters pre-filled with the ${esc(league)} targets. Field values gate when you apply — lower or clear one and press Apply to widen the search.`
  : null);
  h += `<div id="gpro-shortlist-${sectionId}">${mkMarketTable(capped, idKey, targetOA)}</div>`;
  // Scanning is now narrowed by the CHEAP (no-scan) filter bar fields - OA range/Age/Salary/Offers -
@@ -10137,12 +10131,14 @@ training: 'Parsing driver training data...',
  // guidance in D.driverSelection explicitly emphasizes tight budgets ("save as much as possible" /
  // "never go into debt"), so at similar attribute fit, a cheaper driver IS the practically better
  // pick. Scaled as a fraction of this league's own sourced maxSalary (not a flat dollar amount) so
- // it stays proportionate across leagues with very different budgets - up to -20 points at exactly
- // the league cap, more if a loosened filter let a candidate through above it.
+ // it stays proportionate across leagues with very different budgets - -20 points at the cap and
+ // CAPPED there (v6.46.7: the old formula kept scaling above the cap, so every expensive candidate
+ // collapsed to Fit 0 and the ranking lost the ability to separate them - seen on the live market
+ // with a $1.044M young driver vs $570K options; the salary is already shown as its own column).
  const leagueSel = (typeof GPRO_DATA !== 'undefined') && GPRO_DATA.driverSelection && GPRO_DATA.driverSelection[league];
  const leagueMaxSalary = leagueSel ? leagueSel.maxSalary : null;
  const salary = typeof row.salary === 'string' ? parseGproCash(row.salary) : 0;
- if (leagueMaxSalary && salary > 0) base -= (salary / leagueMaxSalary) * 20;
+ if (leagueMaxSalary && salary > 0) base -= Math.min(20, (salary / leagueMaxSalary) * 20);
  return Math.round(Math.max(0, Math.min(100, base)));
  }
 
@@ -10347,7 +10343,7 @@ training: 'Parsing driver training data...',
  container.innerHTML = state.hasScanned ? mkFullStatsTable(filtered, idKey, priorityEntries, league) : mkMarketTable(filtered, idKey, null);
  } else {
  // v6.46.0: never leave a silent empty table - explain which filter eliminated the field.
- container.innerHTML = zeroResultHtml(state.rows, idKey, values);
+ container.innerHTML = zeroResultHtml(state.rows, idKey, values, priorityEntries, league);
  // v6.46.1: one-click fallback - clear every attribute minimum and re-render the ranked list
  // (the cheap OA/Age/Salary fields stay as they are, they already shaped the scanned pool).
  container.querySelector('#gpro-zero-relax')?.addEventListener('click', () => {
