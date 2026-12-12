@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.46.7
+// @version 6.47.0
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -6548,6 +6548,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  // (same X/Y source count, plus a render-time timestamp that isn't per-source freshness info)
  // without adding anything the detailed table didn't already show.
 
+ h += mkSurvivalSection(String(((getStaleData('/Menu') || {}).data || {}).group || '').split(' - ')[0].trim());
  h += mkSeasonMoneyPlan(String(((getStaleData('/Menu') || {}).data || {}).group || '').split(' - ')[0].trim());
  try { h += engineLearningHtml(); } catch (e) { logError('learning status failed', e); }
 
@@ -7291,10 +7292,42 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const me = rows.find((r) => r.own);
  if (!me) return null;
  const at = (pos) => (rows.find((r) => r.pos === pos) || {}).points;
- const standing = { group: decodeURIComponent((grpLink.getAttribute('href').match(/Group=([^&]+)/) || [])[1] || '').replace(/\+/g, ' '), pos: me.pos, points: me.points, racesDone: me.racesDone,
+ const standing = { group: decodeURIComponent((grpLink.getAttribute('href').match(/Group=([^&]+)/) || [])[1] || '').replace(/\+/g, ' '), pos: me.pos, points: me.points, racesDone: me.racesDone, groupSize: rows.length,
  leader: at(1), lastPromoted: at(PROMOTION_SPOTS), firstOut: at(PROMOTION_SPOTS + 1), at: Date.now() };
  GM_setValue('gpro_standing', JSON.stringify(standing));
  return standing;
+ }
+
+ // ---- relegation safety (user 2026-12-12: "never get demoted is the play") ----
+ // GPRO rules: the bottom 15 of every non-Rookie group relegate, and a negative balance relegates
+ // regardless of position. Rookie has no lower league, so this line is only meaningful from Amateur
+ // on. Uses the standings captured on the home page (gpro_standing, groupSize included since v6.47.0);
+ // shows nothing until a standings capture exists.
+ function mkSurvivalSection(league) {
+ if (!league || league === 'Rookie') return '';
+ let st = null;
+ try { st = JSON.parse(GM_getValue('gpro_standing', 'null')); } catch (e) { st = null; }
+ if (!st || st.pos == null) return '';
+ const cash = (getCachedCarData() || {}).cash;
+ const size = st.groupSize || null;
+ const dropFrom = size ? size - 14 : null; // bottom 15 (positions size-14 .. size)
+ const debt = cash != null && cash < 0;
+ let row, tone;
+ if (debt) {
+ row = mkRow('Status', '<span style="color:#ef4444;font-weight:700;">NEGATIVE BALANCE — automatic relegation</span>') + mkRow('Drop zone', 'Fix the balance first — GPRO relegates debtors even from a safe position.');
+ tone = 'bad';
+ } else if (dropFrom == null) {
+ row = mkRow('Status', 'Standings captured, group size not — open the dashboard once more so it is stored.') + mkRow('Position', 'P' + st.pos);
+ tone = 'info';
+ } else if (st.pos >= dropFrom) {
+ row = mkRow('Status', '<span style="color:#ef4444;font-weight:700;">IN THE DROP ZONE</span> (bottom 15 relegate)') + mkRow('Position', 'P' + st.pos + ' of ' + size + ' — ' + (st.pos - dropFrom + 1) + ' place(s) into the relegation spots');
+ tone = 'bad';
+ } else {
+ row = mkRow('Status', '<span style="color:#10b981;font-weight:700;">SAFE</span> by ' + (dropFrom - st.pos) + ' place(s)') + mkRow('Position', 'P' + st.pos + ' of ' + size + ' — relegation starts at P' + dropFrom + ' (bottom 15)');
+ tone = 'good';
+ }
+ return mkSection('Relegation safety', row + mkRec(tone === 'bad' ? 'Priority: survive. Points money is paid per race; finishing races (even outside the points) is worth more than DNFs, and the car must not break. Debt relegates regardless of position.' : 'You can spend and develop: relegation only takes the bottom 15. Points money still rewards finishing every race.', tone === 'bad' ? 'bad' : 'info') +
+ `<div style="font-size:9px;color:#6b7280;margin-top:4px;">From the standings capture (P${st.pos}, ${st.points ?? '?'} pts${size ? `, group of ${size}` : ''}) and GPRO rules (bottom 15 relegate; negative balance relegates). Own summary, not a game prediction.</div>`);
  }
 
  // ---- race history harvest (RaceAnalysis.asp?SR=season,race) ----
@@ -9845,13 +9878,15 @@ training: 'Parsing driver training data...',
  const ok = passField(r, f);
  return `<td style="text-align:center;color:${ok ? '#10b981' : '#ef4444'};">${v}</td>`;
  }).join('');
- const sc = (typeof recruitmentScore === 'function' && priorityEntries && league) ? recruitmentScore(r, priorityEntries, league, idKey) : null;
- const scColor = sc == null ? '#6b7280' : sc >= 60 ? '#10b981' : sc >= 35 ? '#f59e0b' : '#ef4444';
- tab += `<tr><td style="color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.age}</td><td style="text-align:center;color:#9ca3af;">${r.salary || '—'}</td><td style="text-align:center;color:${scColor};font-weight:700;">${sc == null ? '—' : sc}</td><td style="text-align:center;color:#f9fafb;">${n}/${active.length}</td>${attrCells}</tr>`;
+ const scr = (typeof recruitmentScores === 'function' && priorityEntries && league) ? recruitmentScores(r, priorityEntries, league, idKey) : null;
+ const sc = scr ? scr.fit : null;
+ const compTxt = scr ? `now ${scr.now} · ceil ${scr.ceiling}` : '';
+ const scColor = sc == null ? '#6b7280' : sc >= 55 ? '#10b981' : sc >= 35 ? '#f59e0b' : '#ef4444';
+ tab += `<tr><td style="color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.age}</td><td style="text-align:center;color:#9ca3af;">${r.salary || '—'}</td><td style="text-align:center;color:${scColor};font-weight:700;">${sc == null ? '—' : sc}${compTxt ? `<div style="font-size:8px;color:#6b7280;">${compTxt}</div>` : ''}</td><td style="text-align:center;color:#f9fafb;">${n}/${active.length}</td>${attrCells}</tr>`;
  });
  tab += '</table></div>';
  t += tab;
- t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). Fit = the league Match Score (weights, missed-target penalties, age/weight/salary) — the best "is this candidate better for me" number. Attribute columns fill in only for candidates whose profile was scanned.</div>`;
+ t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (relative ranking, own heuristic); the line under it shows Now and Ceiling separately — Now is the "don't get demoted" number, Ceiling the long-term one. Attribute columns fill in only for candidates whose profile was scanned.</div>`;
  t += `<button id="gpro-zero-relax" style="width:100%;margin-top:8px;background:#374151;color:#d1d5db;border:none;padding:7px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">Show the best-ranked candidates anyway (clear the attribute minimums)</button>`;
  }
  return t;
@@ -10033,116 +10068,61 @@ training: 'Parsing driver training data...',
   return scanned;
   }
 
-  // Weighted-sum match score (0-100) of real scraped attributes against this league's ideal
-  // target, weighted by priority order (D.driverSelection[league].attributes /
-  // D.tdSelection[league].skills). Applies age + weight penalties like pitwall's
-  // RecruitmentService: age -2/yr over ideal, +0.5/yr under; weight -0.5/kg over ideal,
-  // +0.125/kg under. RELATIVE ranking tool only (higher = better fit), not a verified game
-  // formula; raw number has no absolute meaning. Returns null if no usable data.
-  function recruitmentScore(row, priorityEntries, league, idKey) {
- if (!row || !priorityEntries || !priorityEntries.length) return null;
- const stats = row.fullStats;
- if (!stats) return null;
- const maxP = Math.max(...priorityEntries.map(([, info]) => info.priority));
- // Real bug fixed 2026-08-12: this previously multiplied maxWeighted by an extra 250 that `hit`
- // (already normalized to a 0-1 fraction per attribute via Math.min(1, v/250) below) never
- // carried, so every score divided by ~250x too much and rounded to 0 for every candidate - found
- // live via a screenshot showing "Fit 0" on every row, making the "Top Pick" callout meaningless.
- // An attribute's own `prefer` (D.driverSelection, e.g. Amateur techInsight 'low') overrides the
- // filter field's direction; prefer:'any' leaves it out of the score entirely.
- const scored = priorityEntries.filter(([, info]) => info.prefer !== 'any');
- const maxWeighted = scored.reduce((s, [, info]) => s + (maxP - info.priority + 1), 0);
- // Direction bug fixed 2026-08-12 (same day, found while answering "what all needs to be taken
- // into account"): every attribute was normalized as "higher raw value = better fit" - backwards
- // for aggressiveness/stamina, both documented "keep low" attributes (Rookie/Amateur targets
- // '0-49'/'0-45' in gpro-data.js - high values mean MORE tyre/parts wear, not less). A driver with
- // terrible (high) aggressiveness was scoring HIGHER than one with ideal (low) aggressiveness on
- // that attribute. Now looks up each attribute's real direction via filterFieldsFor(idKey) (the
- // same dir:'min'/'max' already used by the filter bar) and inverts the normalized fraction for
- // dir:'max' ("keep low") attributes. `idKey` is optional for backward compatibility - if omitted,
- // falls back to the old (wrong-for-2-of-8-attributes) uniform "higher is better" behavior, so
- // don't drop it from a call site without a good reason.
- const attrFieldDefs = filterFieldsFor(idKey || 'driId');
- let hit = 0;
- scored.forEach(([key, info]) => {
+  // Match Score (v6.47.0 rewrite, user 2026-12-12: "is this fit correct? all 0 except Jens?").
+  // The old version subtracted flat penalties (missed targets -8 each, talent up to -45, age -2/yr,
+  // salary up to -20) from a weighted attribute base that typically sits around 30-40, so on a real
+  // market almost every candidate collapsed to 0 and the column stopped ranking anything.
+  // Three transparent components instead (own heuristic, disclosed in the UI):
+  //   Now     - competitiveness today from the league's own priority weights over the CURRENT
+  //             (trainable) skills: concentration, experience, stamina, motivation, aggressiveness.
+  //             Talent is excluded here - it is a ceiling, not current pace. This is the "don't get
+  //             demoted" axis.
+  //   Ceiling - talent (untrainable, raw speed) 65% + youth runway 35% (skills decline from 35;
+  //             youth = (40 - age) / 22 clamped, so 18 -> 1 and 40 -> 0).
+  //   Cost    - salary against the league's sourced maxSalary: 100 when free, 50 at the cap, 0 at
+  //             twice the cap. Unknown salary is neutral (50).
+  //   Fit     - 0.5 x Now + 0.3 x Ceiling + 0.2 x Cost (rounded). The weights are our own choice:
+  //             staying up is the first objective, the ceiling second, the budget third. Relative
+  //             ranking only, not a verified GPRO formula.
+  function recruitmentScores(row, priorityEntries, league, idKey) {
+  if (!row || !priorityEntries || !priorityEntries.length) return null;
+  const stats = row.fullStats;
+  if (!stats) return null;
+  const attrFieldDefs = filterFieldsFor(idKey || 'driId');
+  const maxP = Math.max(...priorityEntries.map(([, info]) => info.priority));
+  // --- Now: weighted current skills; prefer:'any' attributes and talent are excluded from pace ---
+  const nowEntries = priorityEntries.filter(([key, info]) => info.prefer !== 'any' && key !== 'talent');
+  let nowWeight = 0, nowHit = 0;
+  nowEntries.forEach(([key, info]) => {
   const v = stats[key];
   if (typeof v !== 'number') return;
-  const fieldDef = attrFieldDefs.find(f => f.key === key);
+  const fieldDef = attrFieldDefs.find((f) => f.key === key);
   const frac = Math.min(1, Math.max(0, v / 250));
+  // Direction: aggressiveness (and any prefer:'low' attribute) is better low - high values mean
+  // more tyre/part wear and incidents. Same direction the filter bar uses.
   const keepLow = info.prefer ? info.prefer === 'low' : !!(fieldDef && fieldDef.dir === 'max');
-  const normalized = keepLow ? (1 - frac) : frac;
-  hit += normalized * (maxP - info.priority + 1);
- });
- let base = maxWeighted > 0 ? (hit / maxWeighted) * 100 : 0;
- const age = parseInt(row.age) || 0;
- // Talent-specific penalty (2026-08-12, explicit user request after seeing a real "Top Pick" with
- // talent=69: "the higher the better since you can't train this... think of this logic properly").
- // Talent is the ONE attribute with no training path at all (D.driverSelection's own note on this
- // key: "Raw speed; untrainable... treat <150 as a red flag") - market selection is the only chance
- // to get it right, unlike concentration/techInsight/stamina which can be trained up after signing.
- // The sourced '60-150' floor (used for filter-bar autofill) is a market MEDIAN, not a "good" bar -
- // the "<150" red-flag threshold, already documented in that same data entry, is the real one.
- // Applied as an explicit steep penalty on top of the weighted average (not folded into `hit`'s
- // priority weighting) so bad talent can't be smoothed over by strong scores elsewhere - up to -45
- // points at talent=0, scaling to 0 right at the 150 threshold.
- //
- // Age-scaled (2026-08-13, explicit user request): "there's a difference between buying an older
- // driver for a season or 2 for promotions vs a younger one for the long run - younger one will
- // need higher talent to reach that potential." Talent's ceiling only pays off over a long
- // development arc; an older driver reads as a more likely short-term/promotion-push pick who
- // won't be around long enough for that ceiling to matter, so the penalty tapers down for them -
- // full weight at age <=22, down to ~20% by age 40+. There's no way to read the manager's actual
- // intent (rebuild vs. short-term push) from market data alone, so age is used as the best
- // available proxy - a heuristic, not a verified game mechanic.
- const talentPenaltyScale = age > 0 ? Math.max(0.2, Math.min(1, 1 - (age - 22) * 0.045)) : 1;
- const talent = typeof stats.talent === 'number' ? stats.talent : null;
- // Red-flag threshold = the league's own talent floor (Rookie 150, Amateur 110 since 2026-10-27);
- // 150 only when the league entry has no numeric talent target.
- const talentEntry = priorityEntries.find(([k]) => k === 'talent');
- const talentFloor = (talentEntry && parseMinFromTarget(talentEntry[1].target)) || 150;
- if (talent != null && talent < talentFloor) base -= (talentFloor - talent) * 0.3 * talentPenaltyScale;
- // Age penalty: drivers too old are a worse long-term bet (pitwall -2/yr). Ideal age ~28.
- if (age > 0) base -= Math.max(0, age - 28) * 2;
- // Weight penalty: heavier drivers wear tyres/car faster (pitwall -0.5/kg over 78 ideal).
- const weight = parseInt(stats.weight) || 0;
- if (weight > 78) base -= (weight - 78) * 0.5;
- // v6.46.3 (user 2026-12-05): a missed sourced TARGET now costs points, so the ranking agrees with
- // the league's own checklist. Live effect: an OA-84 / Exp-22 / 18-year-old (Sta 64) was ranked
- // ABOVE the manager's OA-109 driver (Con 196 / Exp 123) purely because stamina carries the
- // heaviest weight - yet the young candidate misses Con, Exp AND Sta, i.e. he is not Amateur-ready.
- // A plain weighted sum lets one strong attribute hide that; this makes the score reflect how many
- // of the checklist's numeric gates a candidate actually clears. Own heuristic (-8 per miss),
- // disclosed like the other score adjustments; attributes with no numeric target cost nothing.
- let missedTargets = 0;
- priorityEntries.forEach(([key, info]) => {
- if (!info || !info.target) return;
- const v = stats[key];
- if (typeof v !== 'number') return;
- const fd = attrFieldDefs.find((f) => f.key === key);
- if (!fd) return;
- const thr = fd.dir === 'max' ? parseMaxFromTarget(info.target) : parseMinFromTarget(info.target);
- if (thr == null || thr <= 0) return;
- const ok = fd.dir === 'max' ? v <= thr : v >= thr;
- if (!ok) missedTargets++;
- });
- if (missedTargets) base -= missedTargets * 8;
- // Salary/value penalty (2026-08-12, explicit user request: "shouldn't lower salary etc be
- // better... taking everything we've learned about this game into account"). Rookie/Amateur
- // guidance in D.driverSelection explicitly emphasizes tight budgets ("save as much as possible" /
- // "never go into debt"), so at similar attribute fit, a cheaper driver IS the practically better
- // pick. Scaled as a fraction of this league's own sourced maxSalary (not a flat dollar amount) so
- // it stays proportionate across leagues with very different budgets - -20 points at the cap and
- // CAPPED there (v6.46.7: the old formula kept scaling above the cap, so every expensive candidate
- // collapsed to Fit 0 and the ranking lost the ability to separate them - seen on the live market
- // with a $1.044M young driver vs $570K options; the salary is already shown as its own column).
- const leagueSel = (typeof GPRO_DATA !== 'undefined') && GPRO_DATA.driverSelection && GPRO_DATA.driverSelection[league];
- const leagueMaxSalary = leagueSel ? leagueSel.maxSalary : null;
- const salary = typeof row.salary === 'string' ? parseGproCash(row.salary) : 0;
- if (leagueMaxSalary && salary > 0) base -= Math.min(20, (salary / leagueMaxSalary) * 20);
- return Math.round(Math.max(0, Math.min(100, base)));
- }
-
- // Driver performance scores (concept from gprohub.net "Performance Scores").
+  const w = maxP - info.priority + 1;
+  nowHit += (keepLow ? 1 - frac : frac) * w;
+  nowWeight += w;
+  });
+  let now = nowWeight > 0 ? (nowHit / nowWeight) * 100 : 50;
+  // Heavier drivers wear tyres/car faster (pitwall -0.5/kg over 78 ideal) - small Now adjustment.
+  const weight = parseInt(stats.weight) || 0;
+  if (weight > 78) now -= (weight - 78) * 0.5;
+  now = Math.max(0, Math.min(100, now));
+  // --- Ceiling: talent (untrainable) + youth runway ---
+  const talent = typeof stats.talent === 'number' ? stats.talent : null;
+  const age = parseInt(row.age) || 0;
+  const youth = age > 0 ? Math.min(1, Math.max(0, (40 - age) / 22)) : 0.5;
+  const ceiling = 100 * (0.65 * (talent != null ? Math.min(1, Math.max(0, talent / 250)) : 0.4) + 0.35 * youth);
+  // --- Cost: salary vs the league's sourced ceiling ---
+  const leagueSel = (typeof GPRO_DATA !== 'undefined' && GPRO_DATA.driverSelection && GPRO_DATA.driverSelection[league]) || null;
+  const maxSalary = leagueSel ? leagueSel.maxSalary : null;
+  const salary = typeof row.salary === 'string' ? parseGproCash(row.salary) : 0;
+  const cost = (maxSalary && salary > 0) ? 100 * Math.min(1, Math.max(0, 1 - salary / (2 * maxSalary))) : 50;
+  const fit = Math.round(0.5 * now + 0.3 * ceiling + 0.2 * cost);
+  return { now: Math.round(now), ceiling: Math.round(ceiling), cost: Math.round(cost), fit: Math.max(0, Math.min(100, fit)) };
+  }
  // Computes 0-100 weighted ratings from a driver's real attributes so the market
  // advisor can compare candidates on race/qualifying/tyre-management merit,
  // not just raw OA. Heuristic from GPRO attribute semantics, clearly flagged.
@@ -10174,15 +10154,17 @@ training: 'Parsing driver training data...',
 
  // Renders one scored table (used for both the "meets the floor" and "below the floor" groups).
  function mkScoredTable(rows, idKey, priorityEntries, league) {
- const scored = rows.map(r => ({ row: r, score: recruitmentScore(r, priorityEntries, league, idKey) }));
- scored.sort((a, b) => (b.score ?? -Infinity) - (a.score ?? -Infinity));
+ const scored = rows.map(r => ({ row: r, sc: recruitmentScores(r, priorityEntries, league, idKey) }));
+ scored.sort((a, b) => ((b.sc ? b.sc.fit : -Infinity) - (a.sc ? a.sc.fit : -Infinity)));
  let t = `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;">`;
  t += `<tr style="color:#60a5fa;font-weight:700;"><td style="padding:3px;">Name</td><td>OA</td><td>Salary</td><td>Age</td><td>Fit</td>${idKey === 'driId' ? '<td colspan="4" style="text-align:center;font-size:9px;">Perf (Dry/Wet/Qua/Rac/OVT/Tyr/Wear)</td>' : ''}</tr>`;
- scored.forEach(({ row: r, score }) => {
+ scored.forEach(({ row: r, sc }) => {
+ const score = sc ? sc.fit : null;
+ const compCell = sc ? `<div style="font-size:8px;color:#6b7280;white-space:nowrap;">now ${sc.now} · ceil ${sc.ceiling}</div>` : '';
  const nameCell = (idKey === 'driId' && r.driId)
  ? `<a href="DriverProfile.asp?ID=${r.driId}" style="color:#d1d5db;text-decoration:underline;">${esc(r.name)}</a>`
  : esc(r.name);
- const scoreColor = score == null ? '#6b7280' : score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444';
+ const scoreColor = score == null ? '#6b7280' : score >= 55 ? '#10b981' : score >= 35 ? '#f59e0b' : '#ef4444';
  const scoreCell = score != null ? `<strong>${score}</strong>` : `<span style="color:#6b7280;">unavailable</span>`;
  const barCell = `<div style="width:40px;height:4px;background:#1f2937;border-radius:2px;margin:3px auto 0;overflow:hidden;"><div style="height:100%;width:${Math.min(100,score||0)}%;background:${scoreColor};"></div></div>`;
  let perfCell = '';
@@ -10194,7 +10176,7 @@ training: 'Parsing driver training data...',
   perfCell = `<td colspan="4" style="text-align:center;color:#6b7280;font-size:8px;">scan to see ratings</td>`;
  }
  }
- t += `<tr><td style="padding:3px;color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.salary}</td><td style="text-align:center;color:#9ca3af;">${r.age ?? ''}</td><td style="text-align:center;color:${scoreColor};font-weight:600;font-size:10px;">${scoreCell}${score != null ? barCell : ''}</td>${perfCell}</tr>`;
+ t += `<tr><td style="padding:3px;color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.salary}</td><td style="text-align:center;color:#9ca3af;">${r.age ?? ''}</td><td style="text-align:center;color:${scoreColor};font-weight:600;font-size:10px;">${scoreCell}${score != null ? barCell : ''}${compCell}</td>${perfCell}</tr>`;
  });
  t += `</table></div>`;
  return t;
@@ -10216,9 +10198,9 @@ training: 'Parsing driver training data...',
   // this league's priority order, with age/weight penalties modeled on pitwall's
   // RecruitmentService) - not a separate heuristic, just surfaced more prominently so the single
   // best-fitting scanned candidate doesn't require scanning down a table to find.
-  const scored = rows.map(r => ({ row: r, score: recruitmentScore(r, priorityEntries, league, idKey) }))
-  .filter(s => s.score != null)
-  .sort((a, b) => b.score - a.score);
+  const scored = rows.map(r => ({ row: r, sc: recruitmentScores(r, priorityEntries, league, idKey) }))
+  .filter(s => s.sc != null)
+  .sort((a, b) => b.sc.fit - a.sc.fit);
   let h = '';
   if (scored.length) {
   const top = scored[0];
@@ -10228,11 +10210,11 @@ training: 'Parsing driver training data...',
   : esc(r.name);
   h += `<div style="background:linear-gradient(135deg,#10b981,#059669);border-radius:8px;padding:8px 10px;margin-bottom:8px;">
   <div style="font-size:9px;color:rgba(255,255,255,0.85);font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">🏆 Top Pick (best Fit Score of ${scored.length} scanned with real stats)</div>
-  <div style="font-size:13px;color:#fff;font-weight:700;margin-top:2px;">${nameCell} - OA ${r.OA}, ${esc(r.salary || '')}, age ${r.age ?? '?'} - Fit ${top.score}</div>
+  <div style="font-size:13px;color:#fff;font-weight:700;margin-top:2px;">${nameCell} - OA ${r.OA}, ${esc(r.salary || '')}, age ${r.age ?? '?'} - Fit ${top.sc.fit} <span style="font-weight:600;opacity:0.9;">(now ${top.sc.now} · ceiling ${top.sc.ceiling})</span></div>
   </div>`;
   }
   h += mkScoredTable(rows, idKey, priorityEntries, league);
-  h += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Match Score = weighted sum of each candidate's real attributes (scraped from their profile page), weighted by this league's priority order, minus 8 points per missed sourced target — so a candidate that clears the league's checklist outranks one that only has one strong attribute. Relative ranking only, not a percentage or verified formula. Filtering (including any minimums) is controlled by the filter bar above.</div>`;
+  h += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (own heuristic, relative ranking only). Now = league-weighted current skills (Con/Exp/Sta/Mot/Agr — talent excluded); Ceiling = talent + youth runway (talent is untrainable, skills decline from 35); Cost = salary against this league's guidance. The small line under Fit shows Now · Ceiling so a "ready now" and a "long-term" pick can be told apart. Filtering (including any minimums) is controlled by the filter bar above.</div>`;
   return h;
   }
 

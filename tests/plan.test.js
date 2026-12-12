@@ -25,7 +25,7 @@ const env = [line(/const TANK_MAX = /), line(/const PART_NAMES = /), line(/const
     'wetFuelRatio', 'tyreWearLimit', 'weatherChangeEvidence', 'weatherChangeMarginLaps', 'analyzeWeather', 'rainStartEvidence', 'applyRaceStartWeather', 'buildPhaseFuelPlan', 'computeRaceFuelPlan',
     'simulateSavedFuel', 'racePlanProblems', 'calcBoostLapSuggestion',
     // market ranking + page-vs-plan guard + home contract line (v6.46.0-4)
-    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScore', 'planPageDiff', 'parseHomeDriverContract'].map(grabFn),
+    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract'].map(grabFn),
   region('const BASE_FILTER_FIELDS = [', 'function mkFilterBar')].join('\n');
 const D = global.GPRO_DATA, GPRO_DATA = D; // eslint-disable-line no-unused-vars
 const getRaceLog = () => [], logDebug = () => {}, logError = () => {}; // eslint-disable-line no-unused-vars
@@ -141,16 +141,21 @@ test('race setup: boost laps compare as a set, not by box position', () => {
   assert.strictEqual(planPageDiff(plan, mkDoc({ BoostLap1: '0', BoostLap2: '41', BoostLap3: '50' })).diffs.length, 1);
 });
 
-// v6.46.3: a missed sourced target costs points. The real case: OA-84/Exp-22 18yo ranked above the
-// manager's OA-109 driver because stamina carried the heaviest weight and nothing else gated.
-test('market score: the checklist-complete driver outranks one missing three targets', () => {
+// v6.47.0: the market score is two explicit axes (user: "either I don't care about age... or get a
+// younger driver but better for future"). The old flat-penalty blend collapsed a real market to 0.
+// Contract: Now tells "who is faster today" (Dave, 35, aged-out stamina but elite Con/Exp/Mot),
+// Ceiling tells "who is the better long-term bet" (18yo, untrainable talent + runway), and Fit is
+// exactly 0.5*Now + 0.3*Ceiling + 0.2*Cost.
+test('market score: Now favours the ready driver, Ceiling favours the young talent', () => {
   const dave = { concentration: 196, talent: 130, aggressiveness: 0, experience: 123, techInsight: 96, stamina: 10, charisma: 85, motivation: 240, weight: 78, reputation: 0, age: 35, overall: 109 };
   const yan = { concentration: 164, talent: 112, aggressiveness: 0, experience: 22, techInsight: 25, stamina: 64, charisma: 37, motivation: 211, weight: 69, reputation: 0, age: 18, overall: 84 };
   const row = (st, oa, age) => ({ OA: String(oa), age: String(age), salary: '$500.000', fullStats: st });
   const pe = Object.entries(GPRO_DATA.driverSelection.Amateur.attributes);
-  const sd = recruitmentScore(row(dave, 109, 35), pe, 'Amateur', 'driId');
-  const sy = recruitmentScore(row(yan, 84, 18), pe, 'Amateur', 'driId');
-  assert.ok(sd > sy, 'expected ' + sd + ' > ' + sy);
+  const sd = recruitmentScores(row(dave, 109, 35), pe, 'Amateur', 'driId');
+  const sy = recruitmentScores(row(yan, 84, 18), pe, 'Amateur', 'driId');
+  assert.ok(sd.now > sy.now, 'Dave should be stronger NOW (' + sd.now + ' vs ' + sy.now + ')');
+  assert.ok(sy.ceiling > sd.ceiling, 'Yannick should have the higher CEILING (' + sy.ceiling + ' vs ' + sd.ceiling + ')');
+  [sd, sy].forEach((c) => assert.strictEqual(c.fit, Math.round(0.5 * c.now + 0.3 * c.ceiling + 0.2 * c.cost)));
 });
 
 // v6.46.4: the home page's office block is the only DOM source of the contract expiry.
