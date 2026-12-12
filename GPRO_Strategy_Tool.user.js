@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.0
+// @version 6.47.1
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -6435,12 +6435,20 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
   <option value="balanced" selected>Balanced — fair, budget-friendly (~100–125%)</option>
   <option value="aggressive">Aggressive — ~200% of his ask (must-win)</option>
   </select>
+  <label style="display:block;color:#9ca3af;font-size:12px;margin:10px 0 4px;">Driver market priority (what Fit rewards):</label>
+  <select id="gpro-market-mode" style="width:100%;background:#1f2937;color:#e5e7eb;border:1px solid #374151;border-radius:6px;padding:8px;font-size:13px;">
+  <option value="balanced">Balanced - stay up first, then ceiling, then cash (0.5 / 0.3 / 0.2)</option>
+  <option value="now">Win now - current pace dominates (0.7 / 0.15 / 0.15)</option>
+  <option value="future">Build future - talent + youth dominate (0.25 / 0.55 / 0.2)</option>
+  </select>
   <div style="display:flex;gap:8px;margin-top:14px;">
   <button id="gpro-settings-ok" style="background:#2563eb;color:#fff;border:none;padding:8px 20px;border-radius:6px;cursor:pointer;font-weight:600;font-size:13px;">OK</button>
   </div>
   </div>`;
   document.body.appendChild(d);
   try { document.getElementById('gpro-bid-strategy').value = GM_getValue('gpro_bid_strategy', 'balanced'); } catch (e) {}
+  try { document.getElementById('gpro-market-mode').value = GM_getValue('gpro_market_score_mode', 'balanced'); } catch (e) {}
+  document.getElementById('gpro-market-mode').onchange = () => { try { GM_setValue('gpro_market_score_mode', document.getElementById('gpro-market-mode').value); } catch (e) {} };
   document.getElementById('gpro-bid-strategy').onchange = () => { try { GM_setValue('gpro_bid_strategy', document.getElementById('gpro-bid-strategy').value); } catch (e) {} };
   document.getElementById('gpro-settings-ok').onclick = () => d.remove();
   }
@@ -6482,7 +6490,16 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  // to keep getCachedCarData().cash correct (see parseHomeMoneyDOM/updateCachedCash).
  updateCachedCash(parseHomeMoneyDOM());
  // Driver contract (races left / salary) from the same office block - see driverContractWarningHtml.
- updateCachedDriverContract(parseHomeDriverContract());
+ updateCachedDriverContract(parseHomeDriverContract());
+ // Standings for the relegation-safety line: one Standings.asp fetch at most every 6 h (positions
+ // only change after races). The autopilot also captures it on every run; this keeps the line alive
+ // for users who never enable the autopilot.
+ try {
+   const lastStd = GM_getValue('gpro_standings_at', 0) || 0;
+   if (Date.now() - lastStd > 6 * 3600e3) {
+     captureStandings(document).then(() => { try { GM_setValue('gpro_standings_at', Date.now()); } catch (e) {} }).catch((e) => logError('standings capture', e.message));
+   }
+ } catch (e) {}
 
  try {
  // DOM-only for every endpoint (the API client is gone since v6.28.2). This dashboard used to spend
@@ -7292,7 +7309,9 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const me = rows.find((r) => r.own);
  if (!me) return null;
  const at = (pos) => (rows.find((r) => r.pos === pos) || {}).points;
+ const dropFrom = rows.length > 15 ? rows.length - 14 : null; // bottom 15 relegate (pos size-14 .. size)
  const standing = { group: decodeURIComponent((grpLink.getAttribute('href').match(/Group=([^&]+)/) || [])[1] || '').replace(/\+/g, ' '), pos: me.pos, points: me.points, racesDone: me.racesDone, groupSize: rows.length,
+ dropFrom, dropPts: dropFrom ? at(dropFrom) : null, abovePts: dropFrom ? at(dropFrom - 1) : null,
  leader: at(1), lastPromoted: at(PROMOTION_SPOTS), firstOut: at(PROMOTION_SPOTS + 1), at: Date.now() };
  GM_setValue('gpro_standing', JSON.stringify(standing));
  return standing;
@@ -7311,6 +7330,9 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const cash = (getCachedCarData() || {}).cash;
  const size = st.groupSize || null;
  const dropFrom = size ? size - 14 : null; // bottom 15 (positions size-14 .. size)
+ const pts = typeof st.points === 'number' ? st.points : null;
+ const dropPts = typeof st.dropPts === 'number' ? st.dropPts : null;
+ const abovePts = typeof st.abovePts === 'number' ? st.abovePts : null;
  const debt = cash != null && cash < 0;
  let row, tone;
  if (debt) {
@@ -7320,10 +7342,14 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  row = mkRow('Status', 'Standings captured, group size not — open the dashboard once more so it is stored.') + mkRow('Position', 'P' + st.pos);
  tone = 'info';
  } else if (st.pos >= dropFrom) {
- row = mkRow('Status', '<span style="color:#ef4444;font-weight:700;">IN THE DROP ZONE</span> (bottom 15 relegate)') + mkRow('Position', 'P' + st.pos + ' of ' + size + ' — ' + (st.pos - dropFrom + 1) + ' place(s) into the relegation spots');
+ const gap = (abovePts != null && pts != null) ? (abovePts - pts + 1) : null;
+ row = mkRow('Status', '<span style="color:#ef4444;font-weight:700;">IN THE DROP ZONE</span> (bottom 15 relegate)') +
+ mkRow('Position', 'P' + st.pos + ' of ' + size + ' — ' + (st.pos - dropFrom + 1) + ' place(s) into the relegation spots' + (gap != null && gap > 0 ? ` · ${gap} point${gap === 1 ? '' : 's'} to climb above P${dropFrom - 1}` : ''));
  tone = 'bad';
  } else {
- row = mkRow('Status', '<span style="color:#10b981;font-weight:700;">SAFE</span> by ' + (dropFrom - st.pos) + ' place(s)') + mkRow('Position', 'P' + st.pos + ' of ' + size + ' — relegation starts at P' + dropFrom + ' (bottom 15)');
+ const cushion = (pts != null && dropPts != null) ? (pts - dropPts) : null;
+ row = mkRow('Status', '<span style="color:#10b981;font-weight:700;">SAFE</span> by ' + (dropFrom - st.pos) + ' place(s)' + (cushion != null ? ' and ' + cushion + ' point' + (cushion === 1 ? '' : 's') : '')) +
+ mkRow('Position', 'P' + st.pos + ' of ' + size + ' — relegation starts at P' + dropFrom + ' (bottom 15)' + (cushion != null ? ` · you ${pts} pts vs ${dropPts} on the line` : ''));
  tone = 'good';
  }
  return mkSection('Relegation safety', row + mkRec(tone === 'bad' ? 'Priority: survive. Points money is paid per race; finishing races (even outside the points) is worth more than DNFs, and the car must not break. Debt relegates regardless of position.' : 'You can spend and develop: relegation only takes the bottom 15. Points money still rewards finishing every race.', tone === 'bad' ? 'bad' : 'info') +
@@ -10081,9 +10107,10 @@ training: 'Parsing driver training data...',
   //             youth = (40 - age) / 22 clamped, so 18 -> 1 and 40 -> 0).
   //   Cost    - salary against the league's sourced maxSalary: 100 when free, 50 at the cap, 0 at
   //             twice the cap. Unknown salary is neutral (50).
-  //   Fit     - 0.5 x Now + 0.3 x Ceiling + 0.2 x Cost (rounded). The weights are our own choice:
-  //             staying up is the first objective, the ceiling second, the budget third. Relative
-  //             ranking only, not a verified GPRO formula.
+  //   Fit     - a weighted blend of the three (rounded). Default weights 0.5/0.3/0.2 (staying up
+  //             first, ceiling second, budget third); Settings -> "Driver market priority" shifts them
+  //             to win-now (0.7/0.15/0.15) or build-future (0.25/0.55/0.2) - the user's own either/or
+  //             framing (2026-12-12). Relative ranking only, not a verified GPRO formula.
   function recruitmentScores(row, priorityEntries, league, idKey) {
   if (!row || !priorityEntries || !priorityEntries.length) return null;
   const stats = row.fullStats;
@@ -10120,8 +10147,13 @@ training: 'Parsing driver training data...',
   const maxSalary = leagueSel ? leagueSel.maxSalary : null;
   const salary = typeof row.salary === 'string' ? parseGproCash(row.salary) : 0;
   const cost = (maxSalary && salary > 0) ? 100 * Math.min(1, Math.max(0, 1 - salary / (2 * maxSalary))) : 50;
-  const fit = Math.round(0.5 * now + 0.3 * ceiling + 0.2 * cost);
-  return { now: Math.round(now), ceiling: Math.round(ceiling), cost: Math.round(cost), fit: Math.max(0, Math.min(100, fit)) };
+  // Priority mode (Settings) - weights are [Now, Ceiling, Cost]; own heuristic, disclosed in the UI.
+  const MODE_WEIGHTS = { balanced: [0.5, 0.3, 0.2], now: [0.7, 0.15, 0.15], future: [0.25, 0.55, 0.2] };
+  let mode = 'balanced';
+  try { if (typeof GM_getValue === 'function') mode = GM_getValue('gpro_market_score_mode', 'balanced') || 'balanced'; } catch (e) { mode = 'balanced'; }
+  const w = MODE_WEIGHTS[mode] || MODE_WEIGHTS.balanced;
+  const fit = Math.round(w[0] * now + w[1] * ceiling + w[2] * cost);
+  return { now: Math.round(now), ceiling: Math.round(ceiling), cost: Math.round(cost), fit: Math.max(0, Math.min(100, fit)), mode: MODE_WEIGHTS[mode] ? mode : 'balanced' };
   }
  // Computes 0-100 weighted ratings from a driver's real attributes so the market
  // advisor can compare candidates on race/qualifying/tyre-management merit,
@@ -10214,7 +10246,7 @@ training: 'Parsing driver training data...',
   </div>`;
   }
   h += mkScoredTable(rows, idKey, priorityEntries, league);
-  h += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (own heuristic, relative ranking only). Now = league-weighted current skills (Con/Exp/Sta/Mot/Agr — talent excluded); Ceiling = talent + youth runway (talent is untrainable, skills decline from 35); Cost = salary against this league's guidance. The small line under Fit shows Now · Ceiling so a "ready now" and a "long-term" pick can be told apart. Filtering (including any minimums) is controlled by the filter bar above.</div>`;
+  h += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (own heuristic, relative ranking only). Now = league-weighted current skills (Con/Exp/Sta/Mot/Agr — talent excluded); Ceiling = talent + youth runway (talent is untrainable, skills decline from 35); Cost = salary against this league's guidance. The small line under Fit shows Now · Ceiling so a "ready now" and a "long-term" pick can be told apart. The balance now vs future is set in Settings → Driver market priority (win-now / balanced / build-future). Filtering (including any minimums) is controlled by the filter bar above.</div>`;
   return h;
   }
 
