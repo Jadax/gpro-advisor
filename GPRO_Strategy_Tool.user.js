@@ -6490,7 +6490,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  // to keep getCachedCarData().cash correct (see parseHomeMoneyDOM/updateCachedCash).
  updateCachedCash(parseHomeMoneyDOM());
  // Driver contract (races left / salary) from the same office block - see driverContractWarningHtml.
- updateCachedDriverContract(parseHomeDriverContract());
+ updateCachedDriverContract(parseHomeDriverContract());
  // Standings for the relegation-safety line: one Standings.asp fetch at most every 6 h (positions
  // only change after races). The autopilot also captures it on every run; this keeps the line alive
  // for users who never enable the autopilot.

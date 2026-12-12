@@ -1,0 +1,4 @@
+# Normalize line endings so patches never produce whole-file diffs again (found 2026-12-12: a
+# mixed CRLF/LF working tree turned a 40-line change into a 10.5k-line diff).
+# LF in the repository and in the working tree, for every text file.
+* text=auto eol=lf
