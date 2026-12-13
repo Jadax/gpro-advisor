@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.3
+// @version 6.47.4
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -8713,7 +8713,13 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   if (domRows) setStaleData(marketEndpoint, { [marketKey]: allRows });
   const leagueInfo = await detectLeagueFresh();
   let h = '';
-  const league = leagueInfo.league || (typeof GPRO_DATA !== 'undefined' && GPRO_DATA.currentLeague) || 'Amateur';
+  let league = leagueInfo.league || (typeof GPRO_DATA !== 'undefined' && GPRO_DATA.currentLeague) || 'Amateur';
+ // Live market rows prove the signing league even when the page shows no group link (see
+ // leagueFromMarketRows) - use them before any cached league value shapes the OA band.
+ if (type === 'drivers' && domRows && domRows.length) {
+ const inferred = leagueFromMarketRows(domRows);
+ if (inferred) { league = inferred; leagueInfo.league = inferred; leagueInfo.source = 'market page OA ceiling'; }
+ }
  const emptyReason = 'Could not read the market table on this page - if this just loaded, wait a moment and click Retry.';
  const cachedCarForMarket = getCachedCarData();
  const marketCash = cachedCarForMarket && cachedCarForMarket.cash > 0 ? cachedCarForMarket.cash : null;
@@ -9651,8 +9657,15 @@ training: 'Parsing driver training data...',
   // 75-85) turn a 92-page crawl into a handful of pages instead of the whole market, without
   // needing GPRO's own supporter-gated MinOA/MaxOA params (which this project deliberately doesn't
   // rely on - see the "considered but did NOT implement" note elsewhere in CLAUDE.md).
-  async function fetchRemainingMarketPages(type, idKey, onProgress, oaMinCutoff) {
+  async function fetchRemainingMarketPages(type, idKey, onProgress, oaMinCutoff, knownIds) {
   const basePath = type === 'drivers' ? 'AvailDrivers.asp' : 'AvailTechDirectors.asp';
+  // GPRO does NOT return an empty page past the end - it wraps back to page 1 (verified live
+  // 2026-12-13: an Amateur market ended around page 22 and page 25 repeated page 1's drivers).
+  // The old empty-page stop never fired, so the crawl ran to the page cap on duplicates. Track
+  // every id seen (page 1 included) and stop a page that brings nothing new.
+  const seenIds = new Set((knownIds || []).map(String));
+  const pageIsAllSeen = (rowsOnPage) => rowsOnPage.length > 0 && rowsOnPage.every((r) => seenIds.has(String(r[idKey])));
+  const rememberPage = (rowsOnPage) => rowsOnPage.forEach((r) => seenIds.add(String(r[idKey])));
   const belowCutoff = (rowsOnPage) => oaMinCutoff != null && rowsOnPage.every(r => (parseFloat(r.OA) || 0) < oaMinCutoff);
   const fetchOnePage = async (p) => {
   try {
@@ -9664,6 +9677,8 @@ training: 'Parsing driver training data...',
   const collected = [];
   const page2 = await fetchOnePage(2);
   if (!page2 || !page2.length) return collected;
+  if (pageIsAllSeen(page2)) return collected;
+  rememberPage(page2);
   collected.push(...page2);
   if (onProgress) onProgress(2, collected.length);
   if (belowCutoff(page2)) return collected;
@@ -9677,6 +9692,9 @@ training: 'Parsing driver training data...',
   results.forEach((r) => {
   const rows = r.status === 'fulfilled' ? r.value : null;
   if (rows && rows.length) {
+  // A page made entirely of already-seen drivers means GPRO wrapped around - end of market.
+  if (pageIsAllSeen(rows)) { hitEmpty = true; return; }
+  rememberPage(rows);
   collected.push(...rows);
   if (belowCutoff(rows)) hitCutoff = true;
   } else hitEmpty = true;
@@ -10324,6 +10342,25 @@ training: 'Parsing driver training data...',
   return h;
   }
 
+ // v6.47.4: infer the SIGNING league from the live market page itself. GPRO lists only drivers
+ // whose OA fits the manager's league (verified live 2026-12-13: an Amateur manager's market ran
+ // OA 110 down to ~100; the Rookie market ran 85 down to ~75), so the page's maximum OA equals that
+ // league's cap. This rescues the market page from a stale cached league (detectLeagueFresh falls
+ // back to the last captured group when the page prints none - after promotion that was still
+ // Rookie, which clamped the search to 75-85 in a market that contains no such drivers).
+ function leagueFromMarketRows(rows) {
+ if (!rows || !rows.length || typeof GPRO_DATA === 'undefined' || !GPRO_DATA.leagues) return null;
+ const maxOa = Math.max(...rows.map((r) => parseFloat(r.OA) || 0));
+ if (!(maxOa > 0)) return null;
+ const caps = Object.entries(GPRO_DATA.leagues)
+ .filter(([, v]) => v && v.driverMaxOA)
+ .sort((a, b) => a[1].driverMaxOA - b[1].driverMaxOA);
+ const exact = caps.find(([, v]) => v.driverMaxOA === maxOa);
+ if (exact) return exact[0];
+ const atLeast = caps.find(([, v]) => v.driverMaxOA >= maxOa);
+ return atLeast ? atLeast[0] : null;
+ }
+
  // Narrows `rows` to only the CHEAP filter-bar fields (Age/Salary/Offers - already on the market
  // row, no profile fetch needed) using whatever's CURRENTLY in the bar, before any expensive
  // per-candidate scan runs. Added 2026-08-11 (v6.8.1) alongside whole-market auto-pagination
@@ -10399,9 +10436,13 @@ training: 'Parsing driver training data...',
  }
  const restRows = await fetchRemainingMarketPages(sectionId, idKey, (pagesFetched, candidatesSoFar) => {
  if (statusEl) statusEl.textContent = `⏳ Fetching market pages: page ${pagesFetched}, ${candidatesSoFar} candidates so far${oaMinCutoff != null ? ` (stops once OA drops below ${oaMinCutoff})` : ''}...`;
- }, oaMinCutoff);
+ }, oaMinCutoff, (page1Rows || []).map((r) => r[idKey]));
  state.rows = mergeMarketRows(page1Rows, restRows, idKey);
  state.hasFetchedFullMarket = true;
+ {
+ const oas = state.rows.map((r) => parseFloat(r.OA) || 0).filter((v) => v > 0);
+ state.marketRange = oas.length ? { min: Math.min(...oas), max: Math.max(...oas), count: state.rows.length } : null;
+ }
  const marketEndpoint = sectionId === 'drivers' ? '/AvailDrivers' : '/AvailTDs';
  const marketKey = sectionId === 'drivers' ? 'drivers' : 'tds';
  setStaleData(marketEndpoint, { [marketKey]: state.rows });
@@ -10426,7 +10467,8 @@ training: 'Parsing driver training data...',
  const activeCheap = filterFieldsFor(idKey)
  .filter((f) => !f.needsScan && values[f.key] !== undefined && values[f.key] !== '')
  .map((f) => `${f.label} ${f.dir === 'max' ? '≤' : '≥'} ${values[f.key]}`);
- container.innerHTML = mkRec(`No candidates left after the market crawl and the ${activeCheap.length ? activeCheap.join(', ') : 'current'} filter${activeCheap.length === 1 ? '' : 's'}, so there was nothing to scan. Widen or clear an OA / Age / Salary field and press Apply again.`, 'warn');
+ const rng = state.marketRange ? ` GPRO lists ${state.marketRange.count} drivers on this page set, OA ${state.marketRange.min}–${state.marketRange.max} — set the OA band inside that range.` : '';
+ container.innerHTML = mkRec(`No candidates left after the market crawl and the ${activeCheap.length ? activeCheap.join(', ') : 'current'} filter${activeCheap.length === 1 ? '' : 's'}, so there was nothing to scan. Widen or clear an OA / Age / Salary field and press Apply again.${rng}`, 'warn');
  } else if (filtered.length) {
  container.innerHTML = state.hasScanned ? mkFullStatsTable(filtered, idKey, priorityEntries, league) : mkMarketTable(filtered, idKey, null);
  } else {

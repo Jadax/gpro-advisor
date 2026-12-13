@@ -25,7 +25,7 @@ const env = [line(/const TANK_MAX = /), line(/const PART_NAMES = /), line(/const
     'wetFuelRatio', 'tyreWearLimit', 'weatherChangeEvidence', 'weatherChangeMarginLaps', 'analyzeWeather', 'rainStartEvidence', 'applyRaceStartWeather', 'buildPhaseFuelPlan', 'computeRaceFuelPlan',
     'simulateSavedFuel', 'racePlanProblems', 'calcBoostLapSuggestion',
     // market ranking + page-vs-plan guard + home contract line (v6.46.0-4)
-    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract', 'driverOutcomeLedger'].map(grabFn),
+    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract', 'driverOutcomeLedger', 'leagueFromMarketRows'].map(grabFn),
   line(/const RACE_POINTS_TABLE = /),
   region('const BASE_FILTER_FIELDS = [', 'function mkFilterBar')].join('\n');
 const D = global.GPRO_DATA, GPRO_DATA = D; // eslint-disable-line no-unused-vars
@@ -188,6 +188,18 @@ test('driver outcome ledger groups results per driver', () => {
   assert.strictEqual(rows[0].best, 1);
   assert.strictEqual(rows[1].name, 'B Driver');
   assert.strictEqual(rows[1].ptsPerRace, 0);
+});
+
+// v6.47.4: GPRO's market lists only drivers whose OA fits the manager's league, so the page's max
+// OA identifies the SIGNING league even when no group link is present (the promotion bug: stale
+// Rookie detection clamped an Amateur market to the nonexistent 75-85 band).
+test('market page identifies the signing league from its OA ceiling', () => {
+  const rowsWith = (oa) => [{ OA: String(oa), age: '30', salary: '$500.000' }, { OA: String(oa - 1), age: '30', salary: '$500.000' }];
+  assert.strictEqual(leagueFromMarketRows(rowsWith(85)), 'Rookie');
+  assert.strictEqual(leagueFromMarketRows(rowsWith(110)), 'Amateur');
+  assert.strictEqual(leagueFromMarketRows(rowsWith(135)), 'Pro');
+  assert.strictEqual(leagueFromMarketRows(rowsWith(160)), 'Master');
+  assert.strictEqual(leagueFromMarketRows([]), null);
 });
 `);
 console.log(`\n${passed} passed, ${failed} failed`);
