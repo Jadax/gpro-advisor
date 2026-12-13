@@ -243,6 +243,21 @@ Rookie: {
  // Updated with GPRO Analyzer Season data
  // ============================================================
  tracks: {
+ 'Kyalami GP': { overtaking: 'Hard', grip: 'Very Low', fuel: 'Very Low', tyre: 'Medium', laps: 72, type: 'road', pha: { power: 9, handling: 12, accel: 9 } },
+ 'Yeongam GP': { overtaking: 'Normal', grip: 'Normal', fuel: 'Medium', tyre: 'High', laps: 55, type: 'road', pha: { power: 11, handling: 15, accel: 13 } },
+ 'Fuji GP': { overtaking: 'Easy', grip: 'Normal', fuel: 'Medium', tyre: 'Medium', laps: 67, type: 'road', pha: { power: 13, handling: 11, accel: 8 } },
+ 'Indianapolis Oval GP': { overtaking: 'Very Easy', grip: 'Low', fuel: 'Very High', tyre: 'Low', laps: 200, type: 'oval', pha: { power: 17, handling: 9, accel: 2 } },
+ 'Brasilia GP': { overtaking: 'Hard', grip: 'Normal', fuel: 'High', tyre: 'Medium', laps: 55, type: 'road', pha: { power: 16, handling: 15, accel: 7 } },
+ 'Rafaela Oval GP': { overtaking: 'Very Easy', grip: 'Normal', fuel: 'Very High', tyre: 'High', laps: 67, type: 'oval', pha: { power: 18, handling: 10, accel: 6 } },
+ 'Mugello GP': { overtaking: 'Hard', grip: 'High', fuel: 'Medium', tyre: 'Medium', laps: 58, type: 'road', pha: { power: 11, handling: 13, accel: 12 } },
+ 'Paul Ricard Long GP': { overtaking: 'Easy', grip: 'Very High', fuel: 'Very High', tyre: 'Very High', laps: 53, type: 'road', pha: { power: 11, handling: 16, accel: 10 } },
+ 'Serres GP': { overtaking: 'Hard', grip: 'Normal', fuel: 'Medium', tyre: 'Medium', laps: 80, type: 'road', pha: { power: 5, handling: 10, accel: 9 } },
+ 'Hockenheim GP': { overtaking: 'Normal', grip: 'High', fuel: 'High', tyre: 'Medium', laps: 67, type: 'road', pha: { power: 12, handling: 9, accel: 11 } },
+ 'Grobnik GP': { overtaking: 'Hard', grip: 'Very High', fuel: 'Low', tyre: 'Very High', laps: 74, type: 'road', pha: { power: 8, handling: 15, accel: 7 } },
+ 'Imola GP': { overtaking: 'Hard', grip: 'Low', fuel: 'Medium', tyre: 'Medium', laps: 62, type: 'road', pha: { power: 12, handling: 13, accel: 9 } },
+ 'Slovakiaring GP': { overtaking: 'Hard', grip: 'High', fuel: 'High', tyre: 'High', laps: 53, type: 'road', pha: { power: 17, handling: 10, accel: 15 } },
+ 'Brno GP': { overtaking: 'Easy', grip: 'Normal', fuel: 'Medium', tyre: 'High', laps: 57, type: 'road', pha: { power: 12, handling: 12, accel: 14 } },
+ 'Istanbul GP': { overtaking: 'Normal', grip: 'High', fuel: 'Medium', tyre: 'Medium', laps: 58, type: 'road', pha: { power: 13, handling: 10, accel: 14 } },
  'Barcelona GP': { overtaking: 'Hard', grip: 'Low', fuel: 'Medium', tyre: 'High', laps: 65, ctrGain: 2.832, ctrRace: 184.092, avgTemp: 30.46, type: 'road', pha: { power: 11, handling: 13, accel: 8, adv: 7 } },
  'Ahvenisto GP': { overtaking: 'Normal', grip: 'Normal', fuel: 'Medium', tyre: 'Medium', laps: 80, ctrGain: 3.277, ctrRace: 262.175, avgTemp: 25.07, type: 'road', pha: { power: 5, handling: 10, accel: 7, adv: 8 } },
  'Magny Cours GP': { overtaking: 'Hard', grip: 'High', fuel: 'Medium', tyre: 'Medium', laps: 72, ctrGain: 2.928, ctrRace: 210.845, avgTemp: 27.25, type: 'road', pha: { power: 12, handling: 8, accel: 11, adv: 5 } },
@@ -914,7 +929,7 @@ Rookie: {
  // ============================================================
  // CURRENT SEASON
  // ============================================================
- currentSeason: 'S111',
+ currentSeason: 'S114',
  currentLeague: 'Amateur',
 
  // ============================================================
@@ -929,6 +944,12 @@ Rookie: {
  'Al-Ring GP', 'Jyllands-Ringen GP', 'Silverstone GP', 'Buenos Aires GP',
  'Austin GP', 'Montreal GP', 'Spa GP', 'Kaunas GP',
  'Hungaroring GP', 'Losail GP', 'New Delhi GP', 'Yas Marina GP', 'Baku City GP',
+ ],
+ },
+ 'S114': {
+ year: 2026,
+ tracks: [
+ 'Kyalami GP', 'Yeongam GP', 'New Delhi GP', 'Fuji GP', 'Indianapolis Oval GP', 'Brasilia GP', 'Rafaela Oval GP', 'Mugello GP', 'Paul Ricard Long GP', 'Serres GP', 'Barcelona GP', 'Hockenheim GP', 'Grobnik GP', 'Imola GP', 'Slovakiaring GP', 'Brno GP', 'Istanbul GP',
  ],
  },
  },
@@ -1528,7 +1549,50 @@ driverAttributeLeaguePriority: {
  // "Season" cumulative P/H/A columns were NOT captured (same self-inconsistency as S112's were).
  // The per-part OA bars, Season Fuel Consumption (Dry/Wet) bars and Season Tyre Wear bars in the
  // same screenshot are bar-charts with no printed numbers - NOT transcribed (project rule).
+ // S114 calendar (live Calendar.asp 2026-12-13). Per-track specs (laps/overtaking/grip) come from
+ // D.trackPub (already captured from the game) plus the live TrackDetails for Paul Ricard Long, a
+ // BRAND-NEW long layout (id 66) distinct from the 79-lap short 'Paul Ricard' in trackPub. The CTR
+ // lap/race time-gain columns are GPRO Analyzer-only and are NOT available for these tracks - left
+ // null, which hides the CTR time-gain gadget rather than guessing. PHA from the same source.
  currentSeasonCTR: [
+ { race: 1, track: 'Kyalami', laps: 72, overtaking: 'Hard', grip: 'Very Low', ctrLap: null, ctrRace: null },
+ { race: 2, track: 'Yeongam', laps: 55, overtaking: 'Normal', grip: 'Normal', ctrLap: null, ctrRace: null },
+ { race: 3, track: 'New Delhi', laps: 60, overtaking: 'Normal', grip: 'Very Low', ctrLap: null, ctrRace: null },
+ { race: 4, track: 'Fuji', laps: 67, overtaking: 'Easy', grip: 'Normal', ctrLap: null, ctrRace: null },
+ { race: 5, track: 'Indianapolis Oval', laps: 200, overtaking: 'Very Easy', grip: 'Low', ctrLap: null, ctrRace: null },
+ { race: 6, track: 'Brasilia', laps: 55, overtaking: 'Hard', grip: 'Normal', ctrLap: null, ctrRace: null },
+ { race: 7, track: 'Rafaela Oval', laps: 67, overtaking: 'Very Easy', grip: 'Normal', ctrLap: null, ctrRace: null },
+ { race: 8, track: 'Mugello', laps: 58, overtaking: 'Hard', grip: 'High', ctrLap: null, ctrRace: null },
+ { race: 9, track: 'Paul Ricard Long', laps: 53, overtaking: 'Easy', grip: 'Very High', ctrLap: null, ctrRace: null },
+ { race: 10, track: 'Serres', laps: 80, overtaking: 'Hard', grip: 'Normal', ctrLap: null, ctrRace: null },
+ { race: 11, track: 'Barcelona', laps: 65, overtaking: 'Hard', grip: 'Low', ctrLap: null, ctrRace: null },
+ { race: 12, track: 'Hockenheim', laps: 67, overtaking: 'Normal', grip: 'High', ctrLap: null, ctrRace: null },
+ { race: 13, track: 'Grobnik', laps: 74, overtaking: 'Hard', grip: 'Very High', ctrLap: null, ctrRace: null },
+ { race: 14, track: 'Imola', laps: 62, overtaking: 'Hard', grip: 'Low', ctrLap: null, ctrRace: null },
+ { race: 15, track: 'Slovakiaring', laps: 53, overtaking: 'Hard', grip: 'High', ctrLap: null, ctrRace: null },
+ { race: 16, track: 'Brno', laps: 57, overtaking: 'Easy', grip: 'Normal', ctrLap: null, ctrRace: null },
+ { race: 17, track: 'Istanbul', laps: 58, overtaking: 'Normal', grip: 'High', ctrLap: null, ctrRace: null },
+ ],
+ currentSeasonPHA: [
+ { race: 1, track: 'Kyalami', power: 9, handling: 12, accel: 9 },
+ { race: 2, track: 'Yeongam', power: 11, handling: 15, accel: 13 },
+ { race: 3, track: 'New Delhi', power: 11, handling: 15, accel: 10 },
+ { race: 4, track: 'Fuji', power: 13, handling: 11, accel: 8 },
+ { race: 5, track: 'Indianapolis Oval', power: 17, handling: 9, accel: 2 },
+ { race: 6, track: 'Brasilia', power: 16, handling: 15, accel: 7 },
+ { race: 7, track: 'Rafaela Oval', power: 18, handling: 10, accel: 6 },
+ { race: 8, track: 'Mugello', power: 11, handling: 13, accel: 12 },
+ { race: 9, track: 'Paul Ricard Long', power: 11, handling: 16, accel: 10 },
+ { race: 10, track: 'Serres', power: 5, handling: 10, accel: 9 },
+ { race: 11, track: 'Barcelona', power: 11, handling: 13, accel: 8 },
+ { race: 12, track: 'Hockenheim', power: 12, handling: 9, accel: 11 },
+ { race: 13, track: 'Grobnik', power: 8, handling: 15, accel: 7 },
+ { race: 14, track: 'Imola', power: 12, handling: 13, accel: 9 },
+ { race: 15, track: 'Slovakiaring', power: 17, handling: 10, accel: 15 },
+ { race: 16, track: 'Brno', power: 12, handling: 12, accel: 14 },
+ { race: 17, track: 'Istanbul', power: 13, handling: 10, accel: 14 },
+ ],
+ s113SeasonCTR: [
  { race: 1, track: 'Portimao', laps: 66, overtaking: 'Easy', grip: 'Low', ctrLap: 3.124, ctrRace: 206.198 },
  { race: 2, track: 'Bremgarten', laps: 42, overtaking: 'Normal', grip: 'Low', ctrLap: 2.373, ctrRace: 99.664 },
  { race: 3, track: 'Austin', laps: 56, overtaking: 'Easy', grip: 'High', ctrLap: 3.242, ctrRace: 181.580 },
@@ -1552,7 +1616,7 @@ driverAttributeLeaguePriority: {
  // (R2) already raced; next up is Austin (R3). Repeated tracks vs S112 carry identical values
  // (Bremgarten 8/26/17, Mexico City 13/12/7, Sepang 14/11/14). Per-row "Season" cumulative
  // P/H/A columns NOT captured - internally inconsistent again, same reason as S112.
- currentSeasonPHA: [
+ s113SeasonPHA: [
  { race: 1, track: 'Portimao', power: 9, handling: 14, accel: 11, advantage: '+8' },
  { race: 2, track: 'Bremgarten', power: 8, handling: 26, accel: 17, advantage: '+27' },
  { race: 3, track: 'Austin', power: 11, handling: 18, accel: 10, advantage: '+15' },
