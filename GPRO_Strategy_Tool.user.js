@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.5
+// @version 6.47.6
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -10183,8 +10183,11 @@ training: 'Parsing driver training data...',
   const kind = idKey === 'driId' ? 'driver' : 'td';
   const sorted = [...rows].sort((a, b) => (parseFloat(b.OA) || 0) - (parseFloat(a.OA) || 0));
   const capped = sorted.slice(0, MARKET_FULL_SCAN_MAX);
-  let done = 0;
+  let done = 0, cacheHits = 0;
   const results = await mapLimit(capped, NET_CONCURRENCY, async (r) => {
+  // v6.47.6: a cached profile returns instantly (the scout cache never expires - attributes only
+  // change by training). Counting hits lets the status line be honest about a fast scan.
+  if (getStaleData(kind === 'driver' ? `/DriProfileScout/${r[idKey]}` : `/TDProfileScout/${r[idKey]}`)) cacheHits++;
   const stats = await fetchCandidateFullStats(kind, r[idKey], r.profileHref);
   done++;
   if (onProgress) onProgress(done, capped.length);
@@ -10192,6 +10195,7 @@ training: 'Parsing driver training data...',
   });
   const scanned = capped.map((r, i) => Object.assign({}, r, { fullStats: results[i].status === 'fulfilled' ? results[i].value : null }));
   scanned.truncatedFrom = sorted.length > capped.length ? sorted.length : null;
+  scanned.cacheHits = cacheHits;
   return scanned;
   }
 
@@ -10396,14 +10400,20 @@ training: 'Parsing driver training data...',
  // (see cheapFilteredRows) - this only applies the MARKET_FULL_SCAN_MAX backstop on top.
  async function runMarketScan(idKey, rows, container, state, priorityEntries, league, statusEl) {
  const willScan = Math.min(rows.length, MARKET_FULL_SCAN_MAX);
- if (statusEl) statusEl.textContent = `⏳ Fetching ${willScan} candidate profiles (narrowed by today's Age/Salary/Offers filter)${willScan > 200 ? ' - this may take a few minutes for a market this size' : ''}...`;
+ const t0 = Date.now();
+ if (statusEl) statusEl.textContent = `⏳ Reading ${willScan} candidate profile${willScan !== 1 ? 's' : ''} (narrowed by today's OA/Age/Salary/Offers filters)${willScan > 200 ? ' - this may take a few minutes for a market this size' : ''}...`;
  const enriched = await scanCandidatesFullStats(rows, idKey, (done, total) => {
- if (statusEl) statusEl.textContent = `⏳ Scanning candidate profiles: ${done} of ${total}...`;
+ if (statusEl) statusEl.textContent = `⏳ Reading candidate profiles: ${done} of ${total}...`;
  });
+ const secs = ((Date.now() - t0) / 1000).toFixed(1);
  state.rows = enriched;
  state.hasScanned = true;
  const gotStats = enriched.filter(r => r.fullStats).length;
- let msg = `Scanned ${enriched.length} candidates - got real stats for ${gotStats}.`;
+ const cacheHits = enriched.cacheHits || 0;
+ const fetched = Math.max(0, enriched.length - cacheHits);
+ let msg = enriched.length
+ ? `Scanned ${enriched.length} candidate${enriched.length !== 1 ? 's' : ''} in ${secs}s — ${fetched} profile page${fetched !== 1 ? 's' : ''} fetched now, ${cacheHits} already cached; real stats for ${gotStats}.`
+ : 'No candidates left after the cheap OA/Age/Salary/Offers filters — nothing to scan.';
  if (gotStats < enriched.length) msg += ' Some profile pages could not be read (parser may need verifying against real markup).';
  if (enriched.truncatedFrom) msg += ` Only the top ${enriched.length} by OA were scanned out of ${enriched.truncatedFrom} that matched your Age/Salary/Offers filter - narrow those further (e.g. lower the salary cap) to bring the rest into range.`;
  if (statusEl) statusEl.textContent = msg;
@@ -10497,7 +10507,7 @@ training: 'Parsing driver training data...',
  if (statusEl) statusEl.textContent = !state.rows.length
  ? 'Nothing to scan with the current cheap filters.'
  : filtered.length
- ? `Showing ${filtered.length} of ${state.rows.length}${state.hasScanned ? ' scanned' : ' listed'} candidates matching your filters.`
+ ? `Showing ${filtered.length} of ${state.rows.length} ${state.hasScanned ? 'scanned' : 'listed (market rows only — fill a Con/Tal/… filter and Apply, or press the Scan button, to read profiles)'} candidates matching your filters.`
  : `0 of ${state.rows.length}${state.hasScanned ? ' scanned' : ' listed'} candidates pass every active filter — see the breakdown above.`;
  }
 
