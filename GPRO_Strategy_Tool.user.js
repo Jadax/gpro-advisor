@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.4
+// @version 6.47.5
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -8959,22 +8959,24 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   // to be (a "value" bid vs. a "must-win" bid). All values are held inside the game's own
   // validation caps (read off this page), and the default is a fair, budget-friendly deal - not an
   // attempt to brute-force someone else's bid, which nobody can see anyway.
-  const contested = offer.totalOffers > 0;
-  // Nightly tuning via Settings (gpro_bid_strategy): value=0.5x ask, balanced=1.0x (default,
-  // material deal), aggressive=2.0x. Balanced picks 1.25x when contested, 1.0x when calm.
-  // The user's own guide (rejca.cz/gpro, Hiring Advice): "try offering a 17-race contract at up to 20%
-  // below their asking price per race" - balanced bids 0.8x the ask; a lone bidder gets the $600K rule below.
-  let bidStrat = 0.8;
-  try {
-  const s = GM_getValue('gpro_bid_strategy', 'balanced');
-  bidStrat = s === 'value' ? 0.5 : s === 'aggressive' ? 2.0 : s === 'balanced' ? 0.8 : bidStrat;
-  } catch (e) {}
-  let recSalary = Math.max(Math.round(ask * 0.5 / 10000) * 10000, Math.round((ask * bidStrat) / 10000) * 10000);
-  // Sole bidder (user's own experience, 2026-11-05): "you can go as low as 600k if you are the only
-  // bidder". Applies unless Settings asks for an aggressive bid.
+  const offersCount = offer.totalOffers || 0;
+  const contested = offersCount > 0;
+  // Bid strategy from Settings (gpro_bid_strategy): value / balanced / aggressive.
+  // COMPETITION-AWARE (v6.47.5, user 2026-12-14: the advisor bid 0.8x the ask on a driver with 8
+  // offers already - that loses, and GPRO charges the $500K offer cost either way): a lone bidder
+  // gets the user's $600K rule (2026-11-05); with rivals the balanced bid is AT the ask (1.0x) and
+  // rises 5% per offer above two, capped at 1.4x ask. Value stays a deliberate under-bid (warned),
+  // aggressive stays 2x.
+  let bidStrat = 'balanced';
+  try { bidStrat = GM_getValue('gpro_bid_strategy', 'balanced') || 'balanced'; } catch (e) { bidStrat = 'balanced'; }
   const SOLE_BIDDER_SALARY = 600000;
-  const soleBidder = !contested && GM_getValue('gpro_bid_strategy', 'balanced') !== 'aggressive';
+  const soleBidder = !contested && bidStrat !== 'aggressive';
+  let recSalary;
   if (soleBidder) recSalary = Math.min(ask || SOLE_BIDDER_SALARY, SOLE_BIDDER_SALARY);
+  else if (bidStrat === 'value') recSalary = ask * 0.5;
+  else if (bidStrat === 'aggressive') recSalary = ask * 2;
+  else recSalary = ask * Math.min(1.4, 1 + 0.05 * Math.max(0, offersCount - 2));
+  recSalary = Math.max(Math.round(ask * 0.5 / 5000) * 5000, Math.round(recSalary / 5000) * 5000);
   // Don't blow your whole cash on one season-long salary; sanity-cap at ~70% of held cash.
   const seasonCap = Math.floor(cash * 0.7);
   recSalary = Math.min(recSalary, seasonCap);
@@ -8996,7 +8998,13 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   const affordable = total <= cash;
   const bufNote = affordable ? '' : mkRec('This recommended offer exceeds the cash you hold — trim salary/races below to stay solvent.', 'bad');
 
-  h += mkSection('Recommended offer' + (contested ? ' (driver is contested)' : ''),
+  const belowAsk = contested && recSalary < ask;
+  const contestNote = contested
+  ? (belowAsk
+    ? mkRec(`⚠️ ${offersCount} offer${offersCount !== 1 ? 's are' : ' is'} already on this driver and this bid is BELOW his ask — it will most likely lose, and the offer cost is charged when you make it. Raise the bid to at least the ask or pick a driver with fewer rivals.`, 'warn')
+    : mkRec(`ℹ️ ${offersCount} offer${offersCount !== 1 ? 's are' : ' is'} already on this driver. Bidding at/above the ask is recommended — balanced now scales automatically (this bid: ${(recSalary / (ask || 1)).toFixed(2)}x ask).`, 'info'))
+  : '';
+  h += mkSection('Recommended offer' + (contested ? ` (contested: ${offersCount} offer${offersCount !== 1 ? 's' : ''})` : ''),
   mkRow('Salary per race', '$' + recSalary.toLocaleString() + `<span style="color:#9ca3af;font-size:9px;"> (~${Math.round(recSalary / Math.max(1, ask) * 10) / 10}x the $${ask.toLocaleString()} ask${soleBidder ? ' - you are the only bidder' : ''})</span>`) +
   (soleBidder && ask && recSalary < ask * 0.3 ? `<div style="font-size:9px;color:#9ca3af;">GPRO will ask you to confirm a salary under 0.3x the ask - that's expected.</div>` : '') +
   mkRow('Signing on fee', '$' + recSignFee.toLocaleString() + `<span style="color:#9ca3af;font-size:9px;"> (${recSignFee === 0 ? 'must be > 0' : Math.round(recSignFee / recSalary * 10) / 10 + 'x salary — keep < 3x'})</span>`) +
@@ -9007,8 +9015,9 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   mkRow('Contract length', recRaces + ' races (max - locks the driver in)') +
   mkRow('Visibility', offer.visibility || 'Public offer') +
   mkRow('Est. total commitment', '$' + total.toLocaleString() + (affordable ? '' : ' ❌ exceeds cash')) +
+  contestNote +
   bufNote +
-  `<div style="font-size:9px;color:#f59e0b;margin-top:2px;">⚠ Heuristic, not proven: no tool can see rivals' bids, so there's no verified "win" bid. This is a fair, budget-friendly default. To change your aggressiveness, use the Settings menu.</div>` +
+  `<div style="font-size:9px;color:#f59e0b;margin-top:2px;">⚠ Heuristic, not proven: no tool can see rivals' bids, so there's no verified "win" bid. Contested drivers are bid at the ask or above (balanced) because an under-ask bid loses without refunding the offer cost; a lone bidder can bid far below. To change your aggressiveness, use the Settings menu.</div>` +
   // GPRO wiki (Staff_Markets, confirmed 2026-07-31): "Maximum of 4 total offers per market
   // (drivers and TDs combined)" - a real constraint worth surfacing here since it bears
   // directly on whether this specific offer is worth spending a slot on, not just its price.
