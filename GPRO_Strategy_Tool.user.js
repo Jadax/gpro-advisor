@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.6
+// @version 6.47.7
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -8446,6 +8446,16 @@ ${pagePlans.length ? `<div class="btns"><button class="btn" data-a="fill">Fill t
   h += mkSection('Testing plan', mkRec(tp.skip ? `<strong>Autopilot: don't test now</strong> — ${esc(tp.skip)}` : `<strong>Autopilot: test</strong> — ${tp.autoLaps}-lap stints, ${tp.plannedLaps} laps this session`, tp.skip ? 'info' : 'good')
   + (f ? `<div style="font-size:11px;font-weight:700;color:${PALETTE.text};margin:8px 0 2px;">If you test manually</div>` + manual : '')
   + (tp.warnings.length ? `<div style="font-size:10px;color:${VERDICT.warn};margin-top:6px;">${tp.warnings.map((w) => '⚠ ' + esc(w)).join('<br>')}</div>` : '')
+  // v6.47.7 (user 2026-12-18: "wouldn't it have been better to test with the new driver I get long-term?"):
+  // testing banks CAR points (they belong to the car and convert over 3 races whatever driver is in
+  // the seat), but test points earned scale with the driver's technical insight/experience and
+  // testing trains the driver's own attributes - those gains leave with a short-term driver.
+  + (() => {
+    const dc = typeof getCachedDriverContract === 'function' ? getCachedDriverContract() : null;
+    if (!dc || dc.racesLeft == null || dc.racesLeft > 3) return '';
+    const dp = ((typeof getStaleData === 'function' && getStaleData('/DriProfile')) || {}).data || {};
+    return mkRec(`Driver ${esc(dc.name || '')} has ${dc.racesLeft} race${dc.racesLeft !== 1 ? 's' : ''} left: the car CCPs from this testing still bank for the car, but the driver's own gains from testing (experience / technical insight) leave with him${dp.techInsight != null ? `, and test points scale with his technical insight (currently ${dp.techInsight})` : ''}.`, 'warn');
+  })()
   + `<div style="font-size:9px;color:${PALETTE.textDim};margin-top:4px;">${esc(tp.why)}</div>`
   + (() => {
   // Parts route vs testing route to one more car level (39 CCP = one level, experienced-manager
