@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.7
+// @version 6.47.8
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -8935,6 +8935,62 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   // Advises on the contract-offer form a free-agent driver shows you. All numbers are read live
   // off the page (driver's ask, your cash, current form values) so the advice reflects the real
   // caps the game's own SubmitForm validation enforces - nothing guessed.
+  // v6.47.8 (user 2026-12-21): bid scaling for a contested driver. With 2 rivals already bidding,
+  // matching the ask exactly ($1,110,000 on a $1,109,907 ask) is only a tie - the rivals can bid the
+  // ask too, so the balanced bid now BEATS the ask: +5% per existing offer (2 offers -> 1.10x),
+  // capped at 1.5x, rounded UP to the next $5k so it never lands back under the target. Value stays
+  // a deliberate under-bid (warned), aggressive 2x; a lone bidder keeps the user's $600K rule.
+  function recommendOfferSalary(ask, offersCount, bidStrat) {
+  ask = Number(ask) || 0;
+  offersCount = Number(offersCount) || 0;
+  const contested = offersCount > 0;
+  const SOLE_BIDDER_SALARY = 600000;
+  const soleBidder = !contested && bidStrat !== 'aggressive';
+  let salary;
+  if (soleBidder) {
+  salary = Math.min(ask || SOLE_BIDDER_SALARY, SOLE_BIDDER_SALARY);
+  } else if (bidStrat === 'value') {
+  salary = ask * 0.5;
+  } else if (bidStrat === 'aggressive') {
+  salary = ask * 2;
+  } else {
+  salary = ask * Math.min(1.5, 1 + 0.05 * offersCount);
+  }
+  const rounder = (contested && bidStrat !== 'value') ? Math.ceil : Math.round;
+  salary = Math.max(Math.round(ask * 0.5 / 5000) * 5000, rounder(salary / 5000) * 5000);
+  return { salary, mult: ask > 0 ? salary / ask : 1, soleBidder, contested, belowAsk: contested && salary < ask };
+  }
+  // v6.47.8: the user's current driver in the SAME Now/Ceiling/Cost terms as market candidates, from
+  // the cached own profile (/DriProfile) + the contract salary parsed off gpro.asp.
+  function currentDriverScores(priorityEntries, league) {
+  const snap = typeof getStaleData === 'function' ? getStaleData('/DriProfile') : null;
+  const d = snap && snap.data ? snap.data : null;
+  if (!d || !priorityEntries || !priorityEntries.length || typeof recruitmentScores !== 'function') return null;
+  const dc = typeof getCachedDriverContract === 'function' ? getCachedDriverContract() : null;
+  const salary = dc && dc.salary ? String(dc.salary) : '';
+  const sc = recruitmentScores({ age: d.age, salary, fullStats: { concentration: d.concentration, talent: d.talent, aggressiveness: d.aggressiveness, experience: d.experience, techInsight: d.techInsight, stamina: d.stamina, charisma: d.charisma, motivation: d.motivation, weight: d.weight } }, priorityEntries, league, 'driId');
+  if (!sc) return null;
+  return { name: d.driverName || 'Current driver', oa: d.overall != null ? d.overall : null, age: d.age, salary: dc && dc.salary ? dc.salary : null, racesLeft: dc && dc.racesLeft != null ? dc.racesLeft : null, now: sc.now, ceiling: sc.ceiling, cost: sc.cost, fit: sc.fit };
+  }
+  // Compare a candidate's scores against the current driver's. Thresholds are our own heuristic:
+  // +/-5 Fit is a clear move, +/-2 a slight one, inside that "about equal". The notes explain the
+  // dimensions (faster now / higher ceiling / cheaper) so a lateral Fit can still be read correctly.
+  function compareCandidateToCurrent(cand, cur) {
+  if (!cand || !cur) return null;
+  const dFit = cand.fit - cur.fit, dNow = cand.now - cur.now, dCeil = cand.ceiling - cur.ceiling, dCost = cand.cost - cur.cost;
+  let verdict, tone;
+  if (dFit >= 5) { verdict = 'CLEAR UPGRADE'; tone = 'good'; }
+  else if (dFit >= 2) { verdict = 'slight upgrade'; tone = 'good'; }
+  else if (dFit <= -5) { verdict = 'DOWNGRADE — keep your current driver'; tone = 'bad'; }
+  else if (dFit <= -2) { verdict = 'slight downgrade'; tone = 'warn'; }
+  else { verdict = 'about equal — not worth the switch'; tone = 'warn'; }
+  const notes = [];
+  if (dNow >= 3) notes.push('faster now'); else if (dNow <= -3) notes.push('slower now');
+  if (dCeil >= 5) notes.push('higher ceiling'); else if (dCeil <= -5) notes.push('lower ceiling');
+  if (dCost >= 10) notes.push('cheaper'); else if (dCost <= -10) notes.push('dearer');
+  return { dFit, dNow, dCeil, dCost, verdict, tone, notes };
+  }
+
   function renderDriverOffer() {
   createPanel('Driver Offer Advisor');
   body(`<div style="${ST.loading}">Reading offer form...</div>`);
@@ -8979,14 +9035,9 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   // aggressive stays 2x.
   let bidStrat = 'balanced';
   try { bidStrat = GM_getValue('gpro_bid_strategy', 'balanced') || 'balanced'; } catch (e) { bidStrat = 'balanced'; }
-  const SOLE_BIDDER_SALARY = 600000;
-  const soleBidder = !contested && bidStrat !== 'aggressive';
-  let recSalary;
-  if (soleBidder) recSalary = Math.min(ask || SOLE_BIDDER_SALARY, SOLE_BIDDER_SALARY);
-  else if (bidStrat === 'value') recSalary = ask * 0.5;
-  else if (bidStrat === 'aggressive') recSalary = ask * 2;
-  else recSalary = ask * Math.min(1.4, 1 + 0.05 * Math.max(0, offersCount - 2));
-  recSalary = Math.max(Math.round(ask * 0.5 / 5000) * 5000, Math.round(recSalary / 5000) * 5000);
+  const offerRec = recommendOfferSalary(ask, offersCount, bidStrat);
+  const soleBidder = offerRec.soleBidder;
+  let recSalary = offerRec.salary;
   // Don't blow your whole cash on one season-long salary; sanity-cap at ~70% of held cash.
   const seasonCap = Math.floor(cash * 0.7);
   recSalary = Math.min(recSalary, seasonCap);
@@ -9012,7 +9063,7 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   const contestNote = contested
   ? (belowAsk
     ? mkRec(`⚠️ ${offersCount} offer${offersCount !== 1 ? 's are' : ' is'} already on this driver and this bid is BELOW his ask — it will most likely lose, and the offer cost is charged when you make it. Raise the bid to at least the ask or pick a driver with fewer rivals.`, 'warn')
-    : mkRec(`ℹ️ ${offersCount} offer${offersCount !== 1 ? 's are' : ' is'} already on this driver. Bidding at/above the ask is recommended — balanced now scales automatically (this bid: ${(recSalary / (ask || 1)).toFixed(2)}x ask).`, 'info'))
+    : mkRec(`ℹ️ ${offersCount} offer${offersCount !== 1 ? 's are' : ' is'} already on this driver. Balanced bids 5% over his ask per rival offer (this bid: ${(recSalary / (ask || 1)).toFixed(2)}x ask) — matching the ask exactly is only a tie among rivals.`, 'info'))
   : '';
   h += mkSection('Recommended offer' + (contested ? ` (contested: ${offersCount} offer${offersCount !== 1 ? 's' : ''})` : ''),
   mkRow('Salary per race', '$' + recSalary.toLocaleString() + `<span style="color:#9ca3af;font-size:9px;"> (~${Math.round(recSalary / Math.max(1, ask) * 10) / 10}x the $${ask.toLocaleString()} ask${soleBidder ? ' - you are the only bidder' : ''})</span>`) +
@@ -9033,6 +9084,31 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   // directly on whether this specific offer is worth spending a slot on, not just its price.
   `<div style="font-size:9px;color:#6b7280;margin-top:2px;">You can have at most 4 open offers total (drivers + TDs combined) per market - spend slots on drivers you'd actually sign.</div>`);
 
+  // v6.47.8: is this driver actually an upgrade on the one you already have?
+  try {
+  const candProf = parseDriverProfileDOM(document);
+  const gDom = parseLeagueGroupFromDom();
+  const gStale = getStaleData('/Menu');
+  const lg = (gDom ? String(gDom) : (gStale && gStale.data && gStale.data.group) || '').split(' - ')[0].trim() || (typeof GPRO_DATA !== 'undefined' && GPRO_DATA.currentLeague) || 'Amateur';
+  const selLg = (typeof GPRO_DATA !== 'undefined' && GPRO_DATA.driverSelection && GPRO_DATA.driverSelection[lg]) || null;
+  if (candProf && selLg) {
+  const pe = Object.entries(selLg.attributes);
+  const cur = currentDriverScores(pe, lg);
+  const cand = recruitmentScores({ age: candProf.age, salary: String(ask), fullStats: { concentration: candProf.concentration, talent: candProf.talent, aggressiveness: candProf.aggressiveness, experience: candProf.experience, techInsight: candProf.techInsight, stamina: candProf.stamina, charisma: candProf.charisma, motivation: candProf.motivation, weight: candProf.weight } }, pe, lg, 'driId');
+  const cmp = compareCandidateToCurrent(cand, cur);
+  if (cmp) {
+  const col = cmp.tone === 'good' ? VERDICT.good : cmp.tone === 'bad' ? VERDICT.bad : VERDICT.warn;
+  const sg = (x) => (x >= 0 ? '+' : '') + x;
+  const candName = candProf.driverName || 'This driver';
+  let v = mkRow('Your current driver', `${esc(cur.name)}${cur.oa != null ? ' (OA ' + cur.oa + ')' : ''}, age ${cur.age ?? '?'}${cur.salary ? ', $' + cur.salary.toLocaleString() : ''}${cur.racesLeft != null ? ', ' + cur.racesLeft + ' race' + (cur.racesLeft !== 1 ? 's' : '') + ' left' : ''} — Fit ${cur.fit} <span style="color:#9ca3af;font-size:9px;">(now ${cur.now} · ceil ${cur.ceiling})</span>`);
+  v += mkRow(candName, `${candProf.overall != null ? 'OA ' + candProf.overall + ', ' : ''}age ${candProf.age ?? '?'}, ask $${ask.toLocaleString()} — Fit ${cand.fit} <span style="color:#9ca3af;font-size:9px;">(now ${cand.now} · ceil ${cand.ceiling})</span>`);
+  v += `<div style="font-size:11px;font-weight:700;color:${col};margin-top:4px;">${cmp.verdict} — Fit ${sg(cmp.dFit)} (now ${sg(cmp.dNow)} · ceiling ${sg(cmp.dCeil)})${cmp.notes.length ? ' · ' + cmp.notes.join(', ') : ''}</div>`;
+  if (cur.racesLeft != null && cur.racesLeft > 0 && cur.salary) v += `<div style="font-size:9px;color:#f59e0b;margin-top:2px;">Replacing him now also costs $${Math.round(cur.salary * cur.racesLeft / 2).toLocaleString()} compensation (half his salary × ${cur.racesLeft} race${cur.racesLeft !== 1 ? 's' : ''} left).</div>`;
+  if (cmp.dFit <= -2) v += `<div style="font-size:9px;color:#ef4444;margin-top:2px;">You already have a better-graded driver — don't spend the offer cost on a downgrade unless you need a stopgap.</div>`;
+  h += mkSection(`This driver vs your current driver (${esc(lg)} targets)`, v);
+  }
+  }
+  } catch (e) { logDebug('[GPRO][offer] vs-current comparison failed: ' + e.message); }
   body(h);
   } catch (err) {
   body(mkRec(`<strong>Error:</strong> ${err.message}`, 'bad'));
@@ -10005,7 +10081,8 @@ training: 'Parsing driver training data...',
  : ['leadership', 'mechanics', 'electronics', 'aerodynamics', 'pitCoord', 'motivation'];
  t += `<div style="font-size:10px;color:#f59e0b;font-weight:600;margin:8px 0 2px;">Closest matches (most filters passed)</div>`;
  let tab = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;">';
- tab += '<tr style="color:#60a5fa;font-weight:700;"><td>Name</td><td>OA</td><td>Age</td><td>Salary</td><td>Fit</td><td>Filters</td>' + attrKeys.map((k) => `<td>${k.slice(0, 3)}</td>`).join('') + '</tr>';
+ const curScoreZero = idKey === 'driId' ? currentDriverScores(priorityEntries, league) : null;
+ tab += '<tr style="color:#60a5fa;font-weight:700;"><td>Name</td><td>OA</td><td>Age</td><td>Salary</td><td>Fit</td>' + (curScoreZero ? '<td title="Fit difference vs your current driver">vs yours</td>' : '') + '<td>Filters</td>' + attrKeys.map((k) => `<td>${k.slice(0, 3)}</td>`).join('') + '</tr>';
  closest.forEach(({ r, n }) => {
  const nameCell = (idKey === 'driId' && r.driId) ? `<a href="DriverProfile.asp?ID=${r.driId}" style="color:#d1d5db;text-decoration:underline;">${esc(r.name)}</a>` : esc(r.name);
  const attrCells = attrKeys.map((k) => {
@@ -10018,8 +10095,10 @@ training: 'Parsing driver training data...',
  const scr = (typeof recruitmentScores === 'function' && priorityEntries && league) ? recruitmentScores(r, priorityEntries, league, idKey) : null;
  const sc = scr ? scr.fit : null;
  const compTxt = scr ? `now ${scr.now} · ceil ${scr.ceiling}` : '';
+ const dFitZero = (sc != null && curScoreZero) ? sc - curScoreZero.fit : null;
+ const dCellZero = curScoreZero ? `<td style="text-align:center;color:${dFitZero == null ? '#6b7280' : dFitZero >= 2 ? '#10b981' : dFitZero <= -2 ? '#ef4444' : '#9ca3af'};font-weight:700;font-size:9px;">${dFitZero == null ? '—' : (dFitZero >= 0 ? '▲ +' : '▼ ') + dFitZero}</td>` : '';
  const scColor = sc == null ? '#6b7280' : sc >= 55 ? '#10b981' : sc >= 35 ? '#f59e0b' : '#ef4444';
- tab += `<tr><td style="color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.age}</td><td style="text-align:center;color:#9ca3af;">${r.salary || '—'}</td><td style="text-align:center;color:${scColor};font-weight:700;">${sc == null ? '—' : sc}${compTxt ? `<div style="font-size:8px;color:#6b7280;">${compTxt}</div>` : ''}</td><td style="text-align:center;color:#f9fafb;">${n}/${active.length}</td>${attrCells}</tr>`;
+ tab += `<tr><td style="color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.age}</td><td style="text-align:center;color:#9ca3af;">${r.salary || '—'}</td><td style="text-align:center;color:${scColor};font-weight:700;">${sc == null ? '—' : sc}${compTxt ? `<div style="font-size:8px;color:#6b7280;">${compTxt}</div>` : ''}</td>${dCellZero}<td style="text-align:center;color:#f9fafb;">${n}/${active.length}</td>${attrCells}</tr>`;
  });
  tab += '</table></div>';
  t += tab;
@@ -10301,10 +10380,11 @@ training: 'Parsing driver training data...',
 
  // Renders one scored table (used for both the "meets the floor" and "below the floor" groups).
  function mkScoredTable(rows, idKey, priorityEntries, league) {
+ // v6.47.8: a candidate is only worth a look if he beats the driver already under contract.
+ const curScore = idKey === 'driId' ? currentDriverScores(priorityEntries, league) : null;
  const scored = rows.map(r => ({ row: r, sc: recruitmentScores(r, priorityEntries, league, idKey) }));
  scored.sort((a, b) => ((b.sc ? b.sc.fit : -Infinity) - (a.sc ? a.sc.fit : -Infinity)));
- let t = `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;">`;
- t += `<tr style="color:#60a5fa;font-weight:700;"><td style="padding:3px;">Name</td><td>OA</td><td>Salary</td><td>Age</td><td>Fit</td>${idKey === 'driId' ? '<td colspan="4" style="text-align:center;font-size:9px;">Perf (Dry/Wet/Qua/Rac/OVT/Tyr/Wear)</td>' : ''}</tr>`;
+ let t = `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;"><tr style="color:#60a5fa;font-weight:700;"><td style="padding:3px;">Name</td><td>OA</td><td>Salary</td><td>Age</td><td>Fit</td>${curScore ? '<td title="Fit difference vs your current driver">vs yours</td>' : ''}${idKey === 'driId' ? '<td colspan="4" style="text-align:center;font-size:9px;">Perf (Dry/Wet/Qua/Rac/OVT/Tyr/Wear)</td>' : ''}</tr>`;
  scored.forEach(({ row: r, sc }) => {
  const score = sc ? sc.fit : null;
  const compCell = sc ? `<div style="font-size:8px;color:#6b7280;white-space:nowrap;">now ${sc.now} · ceil ${sc.ceiling}</div>` : '';
@@ -10323,7 +10403,9 @@ training: 'Parsing driver training data...',
   perfCell = `<td colspan="4" style="text-align:center;color:#6b7280;font-size:8px;">scan to see ratings</td>`;
  }
  }
- t += `<tr><td style="padding:3px;color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.salary}</td><td style="text-align:center;color:#9ca3af;">${r.age ?? ''}</td><td style="text-align:center;color:${scoreColor};font-weight:600;font-size:10px;">${scoreCell}${score != null ? barCell : ''}${compCell}</td>${perfCell}</tr>`;
+ const dFit = (score != null && curScore) ? score - curScore.fit : null;
+ const dCell = curScore ? `<td style="text-align:center;color:${dFit == null ? '#6b7280' : dFit >= 2 ? '#10b981' : dFit <= -2 ? '#ef4444' : '#9ca3af'};font-weight:700;font-size:9px;">${dFit == null ? '—' : (dFit >= 0 ? '▲ +' : '▼ ') + dFit}</td>` : '';
+ t += `<tr><td style="padding:3px;color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.salary}</td><td style="text-align:center;color:#9ca3af;">${r.age ?? ''}</td><td style="text-align:center;color:${scoreColor};font-weight:600;font-size:10px;">${scoreCell}${score != null ? barCell : ''}${compCell}</td>${dCell}${perfCell}</tr>`;
  });
  t += `</table></div>`;
  return t;
@@ -10349,6 +10431,7 @@ training: 'Parsing driver training data...',
   .filter(s => s.sc != null)
   .sort((a, b) => b.sc.fit - a.sc.fit);
   let h = '';
+  const curScoreTop = idKey === 'driId' ? currentDriverScores(priorityEntries, league) : null;
   if (scored.length) {
   const top = scored[0];
   const r = top.row;
@@ -10358,6 +10441,7 @@ training: 'Parsing driver training data...',
   h += `<div style="background:linear-gradient(135deg,#10b981,#059669);border-radius:8px;padding:8px 10px;margin-bottom:8px;">
   <div style="font-size:9px;color:rgba(255,255,255,0.85);font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">🏆 Top Pick (best Fit Score of ${scored.length} scanned with real stats)</div>
   <div style="font-size:13px;color:#fff;font-weight:700;margin-top:2px;">${nameCell} - OA ${r.OA}, ${esc(r.salary || '')}, age ${r.age ?? '?'} - Fit ${top.sc.fit} <span style="font-weight:600;opacity:0.9;">(now ${top.sc.now} · ceiling ${top.sc.ceiling})</span></div>
+  ${curScoreTop ? (() => { const c = compareCandidateToCurrent(top.sc, curScoreTop); return c ? `<div style="font-size:10px;color:rgba(255,255,255,0.95);margin-top:2px;">vs your current driver (${esc(curScoreTop.name)}, Fit ${curScoreTop.fit}): ${(c.dFit >= 0 ? '+' : '') + c.dFit} Fit — ${esc(c.verdict)}${c.notes.length ? ' · ' + esc(c.notes.join(', ')) : ''}</div>` : ''; })() : ''}
   </div>`;
   }
   h += mkScoredTable(rows, idKey, priorityEntries, league);

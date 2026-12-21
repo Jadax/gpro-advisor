@@ -25,7 +25,7 @@ const env = [line(/const TANK_MAX = /), line(/const PART_NAMES = /), line(/const
     'wetFuelRatio', 'tyreWearLimit', 'weatherChangeEvidence', 'weatherChangeMarginLaps', 'analyzeWeather', 'rainStartEvidence', 'applyRaceStartWeather', 'buildPhaseFuelPlan', 'computeRaceFuelPlan',
     'simulateSavedFuel', 'racePlanProblems', 'calcBoostLapSuggestion',
     // market ranking + page-vs-plan guard + home contract line (v6.46.0-4)
-    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract', 'driverOutcomeLedger', 'leagueFromMarketRows'].map(grabFn),
+    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract', 'driverOutcomeLedger', 'leagueFromMarketRows', 'recommendOfferSalary', 'compareCandidateToCurrent'].map(grabFn),
   line(/const RACE_POINTS_TABLE = /),
   region('const BASE_FILTER_FIELDS = [', 'function mkFilterBar')].join('\n');
 const D = global.GPRO_DATA, GPRO_DATA = D; // eslint-disable-line no-unused-vars
@@ -200,6 +200,36 @@ test('market page identifies the signing league from its OA ceiling', () => {
   assert.strictEqual(leagueFromMarketRows(rowsWith(135)), 'Pro');
   assert.strictEqual(leagueFromMarketRows(rowsWith(160)), 'Master');
   assert.strictEqual(leagueFromMarketRows([]), null);
+});
+
+// v6.47.8: with rivals already bidding, matching the ask exactly is only a tie. Balanced must beat
+// the ask: +5% per rival offer, rounded UP to the next $5k, capped at 1.5x. (Live case 2026-12-21:
+// ask $1,109,907, 2 offers -> $1,225,000, not the old $1,110,000.)
+test('contested bid beats the ask; lone bidder keeps the $600K rule', () => {
+  const c2 = recommendOfferSalary(1109907, 2, 'balanced');
+  assert.strictEqual(c2.salary, 1225000);
+  assert.ok(c2.salary > 1109907 && !c2.belowAsk);
+  assert.strictEqual(recommendOfferSalary(1109907, 0, 'balanced').salary, 600000);
+  assert.strictEqual(recommendOfferSalary(500000, 0, 'balanced').salary, 500000);
+  assert.strictEqual(recommendOfferSalary(1109907, 2, 'value').belowAsk, true);
+  assert.strictEqual(recommendOfferSalary(1109907, 2, 'aggressive').salary, 2220000);
+  assert.strictEqual(recommendOfferSalary(1109907, 8, 'balanced').salary, 1555000);
+  assert.strictEqual(recommendOfferSalary(1109907, 12, 'balanced').salary, 1665000); // 1.5x cap
+});
+
+// v6.47.8: a candidate must be judged against the driver already under contract.
+test('candidate vs current driver comparison', () => {
+  const cur = { fit: 46, now: 41, ceiling: 47, cost: 50 };
+  const up = compareCandidateToCurrent({ fit: 52, now: 45, ceiling: 63, cost: 60 }, cur);
+  assert.strictEqual(up.dFit, 6);
+  assert.strictEqual(up.tone, 'good');
+  assert.ok(/UPGRADE/.test(up.verdict));
+  assert.ok(up.notes.indexOf('faster now') !== -1 && up.notes.indexOf('higher ceiling') !== -1 && up.notes.indexOf('cheaper') !== -1);
+  const down = compareCandidateToCurrent({ fit: 40, now: 35, ceiling: 40, cost: 50 }, cur);
+  assert.strictEqual(down.tone, 'bad');
+  assert.ok(/DOWNGRADE/.test(down.verdict));
+  const eq = compareCandidateToCurrent({ fit: 47, now: 42, ceiling: 47, cost: 50 }, cur);
+  assert.ok(/about equal/.test(eq.verdict));
 });
 `);
 console.log(`\n${passed} passed, ${failed} failed`);
