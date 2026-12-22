@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.8
+// @version 6.47.9
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -10050,11 +10050,12 @@ training: 'Parsing driver training data...',
  }));
  }
 
- // v6.46.0 (user 2026-12-04: "no drivers fit the filter?"): a filter set that matches nobody used to
- // render an empty table with no explanation. When that happens, show which constraint eliminates
- // the most candidates, then the closest candidates (most filters passed, then best OA) with each
- // value marked pass/fail - so the search is tunable instead of a dead end. Read-only: applies
- // nothing, still the same filter rules (unknown attribute = not a fail, same as applyCustomFilters).
+ // v6.47.9 (user 2026-12-22): the zero-result fallback used to sort the closest rows by OA, which
+ // ignored the league's priority stats (live screenshot: all rows 7/8 pass, ranked by OA, Fit 40-49
+ // mixed). Now: pass-count first ("closest"), then the same Fit model the ranked table uses (Now =
+ // priority-weighted current skills, Ceiling = talent + youth, Cost = salary), each row names the
+ // filters it misses, an upgrade count vs the current driver sits above the table, and the switch
+ // cost (compensation + offer) is spelled out.
  function zeroResultHtml(rows, idKey, values, priorityEntries, league) {
  const fields = filterFieldsFor(idKey);
  const active = fields.filter((f) => values[f.key] !== undefined && values[f.key] !== '');
@@ -10065,25 +10066,36 @@ training: 'Parsing driver training data...',
  if (actual === null || actual === undefined || isNaN(actual)) return true;
  return f.dir === 'max' ? actual <= threshold : actual >= threshold;
  };
- let t = mkRec(`No candidate passes all ${active.length} active filter${active.length !== 1 ? 's' : ''}. The breakdown below shows which constraint removes the most candidates — clear or relax one value and press Apply again.`, 'warn');
+ const cur = idKey === 'driId' ? currentDriverScores(priorityEntries, league) : null;
+ const scored = rows.map((r) => {
+ const sc = (typeof recruitmentScores === 'function' && priorityEntries && league) ? recruitmentScores(r, priorityEntries, league, idKey) : null;
+ return { r, sc, fit: sc ? sc.fit : -1, n: active.filter((f) => passField(r, f)).length };
+ });
+ const aloneCounts = active.map((f) => ({ f, alone: rows.filter((r) => passField(r, f)).length }));
+ const tightest = aloneCounts.filter((x) => x.alone < rows.length).sort((a, b) => a.alone - b.alone)[0];
+ let t = mkRec(`No candidate passes all ${active.length} active filter${active.length !== 1 ? 's' : ''}.` + (tightest ? ` Tightest: ${esc(tightest.f.label)} ${tightest.f.dir === 'max' ? '≤' : '≥'} ${esc(String(values[tightest.f.key]))} (${tightest.alone}/${rows.length} pass alone).` : '') + ' The breakdown below shows each constraint — clear or relax one value and press Apply again.', 'warn');
  t += `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;"><tr style="color:#60a5fa;font-weight:700;"><td style="padding:3px;">Filter</td><td style="text-align:center;">Passes alone</td></tr>`;
- active.forEach((f) => {
- const alone = rows.filter((r) => passField(r, f)).length;
+ aloneCounts.forEach(({ f, alone }) => {
  t += `<tr><td style="padding:3px;color:#d1d5db;">${esc(f.label)} ${f.dir === 'max' ? '≤' : '≥'} ${esc(String(values[f.key]))}</td><td style="text-align:center;color:${alone ? '#9ca3af' : '#ef4444'};">${alone} / ${rows.length}</td></tr>`;
  });
  t += `</table></div>`;
- const closest = rows.map((r) => ({ r, n: active.filter((f) => passField(r, f)).length }))
- .sort((a, b) => (b.n - a.n) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0)))
- .slice(0, 8);
+ const closest = scored.slice().sort((a, b) => (b.n - a.n) || (b.fit - a.fit) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0))).slice(0, 12);
+ if (cur) {
+ const ups = scored.filter((x) => x.sc && (x.fit - cur.fit) >= 2).sort((a, b) => b.fit - a.fit);
+ const best = ups[0];
+ const comp = (cur.racesLeft != null && cur.racesLeft > 0 && cur.salary) ? Math.round(cur.salary * cur.racesLeft / 2) : null;
+ t += `<div style="font-size:10px;margin:8px 0 2px;">` + (ups.length
+ ? `<span style="color:#10b981;font-weight:700;">${ups.length} upgrade${ups.length !== 1 ? 's' : ''} on your current driver</span> (${esc(cur.name)}, Fit ${cur.fit}): best ${esc(best.r.name)} at +${best.fit - cur.fit} Fit` + (comp != null ? ` — switching costs ~$${comp.toLocaleString()} compensation (half salary × ${cur.racesLeft} race${cur.racesLeft !== 1 ? 's' : ''} left) + the $500K offer` : '')
+ : `No scanned candidate beats your current driver (${esc(cur.name)}, Fit ${cur.fit}) by 2+ Fit.`) + `</div>`;
+ }
  if (closest.length) {
  const attrKeys = idKey === 'driId'
  ? ['concentration', 'talent', 'experience', 'stamina', 'aggressiveness', 'motivation', 'techInsight']
  : ['leadership', 'mechanics', 'electronics', 'aerodynamics', 'pitCoord', 'motivation'];
- t += `<div style="font-size:10px;color:#f59e0b;font-weight:600;margin:8px 0 2px;">Closest matches (most filters passed)</div>`;
+ t += `<div style="font-size:10px;color:#f59e0b;font-weight:600;margin:8px 0 2px;">Closest matches — most filters passed, then your priority Fit (top ${closest.length} of ${rows.length})</div>`;
  let tab = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;">';
- const curScoreZero = idKey === 'driId' ? currentDriverScores(priorityEntries, league) : null;
- tab += '<tr style="color:#60a5fa;font-weight:700;"><td>Name</td><td>OA</td><td>Age</td><td>Salary</td><td>Fit</td>' + (curScoreZero ? '<td title="Fit difference vs your current driver">vs yours</td>' : '') + '<td>Filters</td>' + attrKeys.map((k) => `<td>${k.slice(0, 3)}</td>`).join('') + '</tr>';
- closest.forEach(({ r, n }) => {
+ tab += '<tr style="color:#60a5fa;font-weight:700;"><td>Name</td><td>OA</td><td>Age</td><td>Salary</td><td>Fit</td>' + (cur ? '<td title="Fit difference vs your current driver">vs yours</td>' : '') + '<td>Filters</td>' + attrKeys.map((k) => `<td>${k.slice(0, 3)}</td>`).join('') + '</tr>';
+ closest.forEach(({ r, n, sc, fit }) => {
  const nameCell = (idKey === 'driId' && r.driId) ? `<a href="DriverProfile.asp?ID=${r.driId}" style="color:#d1d5db;text-decoration:underline;">${esc(r.name)}</a>` : esc(r.name);
  const attrCells = attrKeys.map((k) => {
  const f = fields.find((x) => x.key === k);
@@ -10092,18 +10104,24 @@ training: 'Parsing driver training data...',
  const ok = passField(r, f);
  return `<td style="text-align:center;color:${ok ? '#10b981' : '#ef4444'};">${v}</td>`;
  }).join('');
- const scr = (typeof recruitmentScores === 'function' && priorityEntries && league) ? recruitmentScores(r, priorityEntries, league, idKey) : null;
- const sc = scr ? scr.fit : null;
- const compTxt = scr ? `now ${scr.now} · ceil ${scr.ceiling}` : '';
- const dFitZero = (sc != null && curScoreZero) ? sc - curScoreZero.fit : null;
- const dCellZero = curScoreZero ? `<td style="text-align:center;color:${dFitZero == null ? '#6b7280' : dFitZero >= 2 ? '#10b981' : dFitZero <= -2 ? '#ef4444' : '#9ca3af'};font-weight:700;font-size:9px;">${dFitZero == null ? '—' : (dFitZero >= 0 ? '▲ +' : '▼ ') + dFitZero}</td>` : '';
- const scColor = sc == null ? '#6b7280' : sc >= 55 ? '#10b981' : sc >= 35 ? '#f59e0b' : '#ef4444';
- tab += `<tr><td style="color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.age}</td><td style="text-align:center;color:#9ca3af;">${r.salary || '—'}</td><td style="text-align:center;color:${scColor};font-weight:700;">${sc == null ? '—' : sc}${compTxt ? `<div style="font-size:8px;color:#6b7280;">${compTxt}</div>` : ''}</td>${dCellZero}<td style="text-align:center;color:#f9fafb;">${n}/${active.length}</td>${attrCells}</tr>`;
+ const missed = active.filter((f) => !passField(r, f)).map((f) => f.label);
+ const fCell = `<td style="text-align:center;color:#f9fafb;">${n}/${active.length}${missed.length ? `<div style="font-size:8px;color:#ef4444;">misses ${esc(missed.join(', '))}</div>` : ''}</td>`;
+ const scColor = sc == null ? '#6b7280' : sc.fit >= 55 ? '#10b981' : sc.fit >= 35 ? '#f59e0b' : '#ef4444';
+ const compTxt = sc ? `now ${sc.now} · ceil ${sc.ceiling}` : '';
+ let dCell = '';
+ if (cur) {
+ const cmp = (sc && typeof compareCandidateToCurrent === 'function') ? compareCandidateToCurrent(sc, cur) : null;
+ const d = cmp ? cmp.dFit : null;
+ const col = d == null ? '#6b7280' : d >= 2 ? '#10b981' : d <= -2 ? '#ef4444' : '#9ca3af';
+ dCell = `<td style="text-align:center;color:${col};font-weight:700;font-size:9px;">${d == null ? '—' : (d >= 0 ? '▲ +' : '▼ ') + d}${cmp && cmp.notes.length ? `<div style="font-size:8px;color:#6b7280;font-weight:400;">${esc(cmp.notes.slice(0, 2).join(', '))}</div>` : ''}</td>`;
+ }
+ tab += `<tr><td style="color:#d1d5db;">${nameCell}</td><td style="text-align:center;color:#10b981;font-weight:700;">${r.OA}</td><td style="text-align:center;color:#9ca3af;">${r.age}</td><td style="text-align:center;color:#9ca3af;">${r.salary || '—'}</td><td style="text-align:center;color:${scColor};font-weight:700;">${sc == null ? '—' : sc.fit}${compTxt ? `<div style="font-size:8px;color:#6b7280;">${compTxt}</div>` : ''}</td>${dCell}${fCell}${attrCells}</tr>`;
  });
  tab += '</table></div>';
  t += tab;
- t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (relative ranking, own heuristic); the line under it shows Now and Ceiling separately — Now is the "don't get demoted" number, Ceiling the long-term one. Attribute columns fill in only for candidates whose profile was scanned.</div>`;
+ t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). Ranked by filters passed, then Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (Now = league priority weights over Con/Exp/Sta/Mot/Agr; Ceiling = talent + youth; Cost = salary vs league guidance). "vs yours" compares with your current driver. Attribute columns fill in only for scanned profiles.</div>`;
  t += `<button id="gpro-zero-relax" style="width:100%;margin-top:8px;background:#374151;color:#d1d5db;border:none;padding:7px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">Show the best-ranked candidates anyway (clear the attribute minimums)</button>`;
+ if (tightest) t += `<button id="gpro-zero-relax-tightest" data-key="${esc(tightest.f.key)}" style="width:100%;margin-top:6px;background:#1f2937;color:#e5e7eb;border:1px solid #374151;padding:7px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">Clear the tightest filter (${esc(tightest.f.label)} ${tightest.f.dir === 'max' ? '≤' : '≥'} ${esc(String(values[tightest.f.key]))}) and re-apply</button>`;
  }
  return t;
  }
@@ -10595,6 +10613,12 @@ training: 'Parsing driver training data...',
  const inp = bar.querySelector(`[data-filter-field="${f.key}"]`);
  if (inp) inp.value = '';
  });
+ filterAndRenderMarket(sectionId, idKey, container, state, priorityEntries, league);
+ });
+ container.querySelector('#gpro-zero-relax-tightest')?.addEventListener('click', (ev) => {
+ const k = ev.currentTarget.getAttribute('data-key');
+ const inp = k ? bar.querySelector(`[data-filter-field="${k}"]`) : null;
+ if (inp) inp.value = '';
  filterAndRenderMarket(sectionId, idKey, container, state, priorityEntries, league);
  });
  }
