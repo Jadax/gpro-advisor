@@ -25,7 +25,7 @@ const env = [line(/const TANK_MAX = /), line(/const PART_NAMES = /), line(/const
     'wetFuelRatio', 'tyreWearLimit', 'weatherChangeEvidence', 'weatherChangeMarginLaps', 'analyzeWeather', 'rainStartEvidence', 'applyRaceStartWeather', 'buildPhaseFuelPlan', 'computeRaceFuelPlan',
     'simulateSavedFuel', 'racePlanProblems', 'calcBoostLapSuggestion',
     // market ranking + page-vs-plan guard + home contract line (v6.46.0-4)
-    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract', 'driverOutcomeLedger', 'leagueFromMarketRows', 'recommendOfferSalary', 'compareCandidateToCurrent'].map(grabFn),
+    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract', 'driverOutcomeLedger', 'leagueFromMarketRows', 'recommendOfferSalary', 'compareCandidateToCurrent', 'pickZeroResultRows'].map(grabFn),
   line(/const RACE_POINTS_TABLE = /),
   region('const BASE_FILTER_FIELDS = [', 'function mkFilterBar')].join('\n');
 const D = global.GPRO_DATA, GPRO_DATA = D; // eslint-disable-line no-unused-vars
@@ -230,6 +230,19 @@ test('candidate vs current driver comparison', () => {
   assert.ok(/DOWNGRADE/.test(down.verdict));
   const eq = compareCandidateToCurrent({ fit: 47, now: 42, ceiling: 47, cost: 50 }, cur);
   assert.ok(/about equal/.test(eq.verdict));
+});
+
+// v6.47.10 (user 2026-12-24): the zero-result fallback listed non-upgrades and its header named a
+// "best" that was not in the visible list. With a current driver only upgrades (>= +2 Fit) are
+// listed, ranked by Fit so the header's best IS the first row; without one, closest by filters
+// passed then Fit.
+test('zero-result row picker: upgrades only vs current, Fit-first ordering', () => {
+  const mk = (fit, passCount, oa) => ({ r: { OA: String(oa) }, sc: { fit }, fit, n: passCount });
+  const rows = [mk(60, 6, 105), mk(51, 7, 109), mk(41, 7, 110), mk(40, 7, 108), mk(33, 7, 107), mk(43, 7, 110)];
+  assert.deepStrictEqual(pickZeroResultRows(rows, 40, 12).map((x) => x.fit), [60, 51, 43]);
+  assert.strictEqual(pickZeroResultRows(rows, 40, 12)[0].fit, 60); // header "best" = first row
+  assert.deepStrictEqual(pickZeroResultRows(rows, null, 12).map((x) => x.fit), [51, 43, 41, 40, 33, 60]);
+  assert.strictEqual(pickZeroResultRows(rows, 40, 2).length, 2);
 });
 `);
 console.log(`\n${passed} passed, ${failed} failed`);

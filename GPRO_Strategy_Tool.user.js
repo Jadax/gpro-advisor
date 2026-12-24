@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.9
+// @version 6.47.10
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -10056,6 +10056,23 @@ training: 'Parsing driver training data...',
  // priority-weighted current skills, Ceiling = talent + youth, Cost = salary), each row names the
  // filters it misses, an upgrade count vs the current driver sits above the table, and the switch
  // cost (compensation + offer) is spelled out.
+ // v6.47.10: which rows the zero-result view lists, and in what order (pure, tested).
+ // With a current driver (curFit number): ONLY upgrades (Fit >= curFit + 2), ranked by Fit first,
+ // then filters passed, then OA - so the header's "best" is always the first row of the table.
+ // Without a current driver: closest by filters passed, then Fit, then OA.
+ function pickZeroResultRows(scored, curFit, limit) {
+ const list = scored.slice();
+ if (curFit != null) {
+ return list
+ .filter((x) => x.sc && (x.fit - curFit) >= 2)
+ .sort((a, b) => (b.fit - a.fit) || (b.n - a.n) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0)))
+ .slice(0, limit);
+ }
+ return list
+ .sort((a, b) => (b.n - a.n) || (b.fit - a.fit) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0)))
+ .slice(0, limit);
+ }
+
  function zeroResultHtml(rows, idKey, values, priorityEntries, league) {
  const fields = filterFieldsFor(idKey);
  const active = fields.filter((f) => values[f.key] !== undefined && values[f.key] !== '');
@@ -10079,20 +10096,24 @@ training: 'Parsing driver training data...',
  t += `<tr><td style="padding:3px;color:#d1d5db;">${esc(f.label)} ${f.dir === 'max' ? '≤' : '≥'} ${esc(String(values[f.key]))}</td><td style="text-align:center;color:${alone ? '#9ca3af' : '#ef4444'};">${alone} / ${rows.length}</td></tr>`;
  });
  t += `</table></div>`;
- const closest = scored.slice().sort((a, b) => (b.n - a.n) || (b.fit - a.fit) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0))).slice(0, 12);
+ // v6.47.10 (user 2026-12-24): with a current driver ONLY upgrades are listed, ranked by Fit first —
+ // the previous version named the overall best upgrade in the header (e.g. +20 Fit) while showing
+ // the top 12 by filters-passed, so the named driver was not even in the list, and non-upgrades
+ // (+1 / 0 / -7) appeared. The header's "best" is now the first row of the table below.
+ const upgrades = cur ? pickZeroResultRows(scored, cur.fit, scored.length) : null;
+ const closest = pickZeroResultRows(scored, cur ? cur.fit : null, 12);
  if (cur) {
- const ups = scored.filter((x) => x.sc && (x.fit - cur.fit) >= 2).sort((a, b) => b.fit - a.fit);
- const best = ups[0];
+ const best = upgrades[0];
  const comp = (cur.racesLeft != null && cur.racesLeft > 0 && cur.salary) ? Math.round(cur.salary * cur.racesLeft / 2) : null;
- t += `<div style="font-size:10px;margin:8px 0 2px;">` + (ups.length
- ? `<span style="color:#10b981;font-weight:700;">${ups.length} upgrade${ups.length !== 1 ? 's' : ''} on your current driver</span> (${esc(cur.name)}, Fit ${cur.fit}): best ${esc(best.r.name)} at +${best.fit - cur.fit} Fit` + (comp != null ? ` — switching costs ~$${comp.toLocaleString()} compensation (half salary × ${cur.racesLeft} race${cur.racesLeft !== 1 ? 's' : ''} left) + the $500K offer` : '')
- : `No scanned candidate beats your current driver (${esc(cur.name)}, Fit ${cur.fit}) by 2+ Fit.`) + `</div>`;
+ t += `<div style="font-size:10px;margin:8px 0 2px;">` + (upgrades.length
+ ? `<span style="color:#10b981;font-weight:700;">${upgrades.length} upgrade${upgrades.length !== 1 ? 's' : ''} on your current driver</span> (${esc(cur.name)}, Fit ${cur.fit}): best ${esc(best.r.name)} at +${best.fit - cur.fit} Fit` + (comp != null ? ` — switching costs ~$${comp.toLocaleString()} compensation (half salary × ${cur.racesLeft} race${cur.racesLeft !== 1 ? 's' : ''} left) + the $500K offer` : '')
+ : `No scanned candidate beats your current driver (${esc(cur.name)}, Fit ${cur.fit}) by 2+ Fit — relax a filter or look again later.`) + `</div>`;
  }
  if (closest.length) {
  const attrKeys = idKey === 'driId'
  ? ['concentration', 'talent', 'experience', 'stamina', 'aggressiveness', 'motivation', 'techInsight']
  : ['leadership', 'mechanics', 'electronics', 'aerodynamics', 'pitCoord', 'motivation'];
- t += `<div style="font-size:10px;color:#f59e0b;font-weight:600;margin:8px 0 2px;">Closest matches — most filters passed, then your priority Fit (top ${closest.length} of ${rows.length})</div>`;
+ t += `<div style="font-size:10px;color:#f59e0b;font-weight:600;margin:8px 0 2px;">` + (cur ? `Upgrades on ${esc(cur.name)} — ranked by Fit (top ${closest.length} of ${upgrades.length} upgrade${upgrades.length !== 1 ? 's' : ''}, ${rows.length} scanned)` : `Closest matches — most filters passed, then your priority Fit (top ${closest.length} of ${rows.length})`) + `</div>`;
  let tab = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;">';
  tab += '<tr style="color:#60a5fa;font-weight:700;"><td>Name</td><td>OA</td><td>Age</td><td>Salary</td><td>Fit</td>' + (cur ? '<td title="Fit difference vs your current driver">vs yours</td>' : '') + '<td>Filters</td>' + attrKeys.map((k) => `<td>${k.slice(0, 3)}</td>`).join('') + '</tr>';
  closest.forEach(({ r, n, sc, fit }) => {
@@ -10119,7 +10140,7 @@ training: 'Parsing driver training data...',
  });
  tab += '</table></div>';
  t += tab;
- t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). Ranked by filters passed, then Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (Now = league priority weights over Con/Exp/Sta/Mot/Agr; Ceiling = talent + youth; Cost = salary vs league guidance). "vs yours" compares with your current driver. Attribute columns fill in only for scanned profiles.</div>`;
+ t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). With a current driver only upgrades (≥ +2 Fit) are listed, ranked by Fit; without one, rows rank by filters passed then Fit. Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (Now = league priority weights over Con/Exp/Sta/Mot/Agr; Ceiling = talent + youth; Cost = salary vs league guidance). "vs yours" compares with your current driver. Attribute columns fill in only for scanned profiles.</div>`;
  t += `<button id="gpro-zero-relax" style="width:100%;margin-top:8px;background:#374151;color:#d1d5db;border:none;padding:7px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">Show the best-ranked candidates anyway (clear the attribute minimums)</button>`;
  if (tightest) t += `<button id="gpro-zero-relax-tightest" data-key="${esc(tightest.f.key)}" style="width:100%;margin-top:6px;background:#1f2937;color:#e5e7eb;border:1px solid #374151;padding:7px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">Clear the tightest filter (${esc(tightest.f.label)} ${tightest.f.dir === 'max' ? '≤' : '≥'} ${esc(String(values[tightest.f.key]))}) and re-apply</button>`;
  }
@@ -10450,17 +10471,24 @@ training: 'Parsing driver training data...',
   .sort((a, b) => b.sc.fit - a.sc.fit);
   let h = '';
   const curScoreTop = idKey === 'driId' ? currentDriverScores(priorityEntries, league) : null;
-  if (scored.length) {
-  const top = scored[0];
+  // v6.47.10: with a current driver the Top Pick is the best UPGRADE (>= +2 Fit); if none beats him,
+  // say so instead of highlighting a worse driver.
+  const topPool = curScoreTop ? scored.filter(s => s.sc.fit - curScoreTop.fit >= 2) : scored;
+  if (topPool.length) {
+  const top = topPool[0];
   const r = top.row;
   const nameCell = (idKey === 'driId' && r.driId)
   ? `<a href="DriverProfile.asp?ID=${r.driId}" style="color:#fff;text-decoration:underline;">${esc(r.name)}</a>`
   : esc(r.name);
   h += `<div style="background:linear-gradient(135deg,#10b981,#059669);border-radius:8px;padding:8px 10px;margin-bottom:8px;">
-  <div style="font-size:9px;color:rgba(255,255,255,0.85);font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">🏆 Top Pick (best Fit Score of ${scored.length} scanned with real stats)</div>
+  <div style="font-size:9px;color:rgba(255,255,255,0.85);font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">${curScoreTop ? `🏆 Best upgrade on your current driver (${topPool.length} upgrade${topPool.length !== 1 ? 's' : ''} of ${scored.length} scanned)` : `🏆 Top Pick (best Fit Score of ${scored.length} scanned with real stats)`}</div>
   <div style="font-size:13px;color:#fff;font-weight:700;margin-top:2px;">${nameCell} - OA ${r.OA}, ${esc(r.salary || '')}, age ${r.age ?? '?'} - Fit ${top.sc.fit} <span style="font-weight:600;opacity:0.9;">(now ${top.sc.now} · ceiling ${top.sc.ceiling})</span></div>
   ${curScoreTop ? (() => { const c = compareCandidateToCurrent(top.sc, curScoreTop); return c ? `<div style="font-size:10px;color:rgba(255,255,255,0.95);margin-top:2px;">vs your current driver (${esc(curScoreTop.name)}, Fit ${curScoreTop.fit}): ${(c.dFit >= 0 ? '+' : '') + c.dFit} Fit — ${esc(c.verdict)}${c.notes.length ? ' · ' + esc(c.notes.join(', ')) : ''}</div>` : ''; })() : ''}
   </div>`;
+  }
+  if (curScoreTop && !topPool.length && scored.length) {
+  const dTop = scored[0].sc.fit - curScoreTop.fit;
+  h += mkRec(`No scanned candidate beats your current driver (${esc(curScoreTop.name)}, Fit ${curScoreTop.fit}) by 2+ Fit. Best scanned: ${esc(scored[0].row.name)} at ${dTop >= 0 ? '+' : ''}${dTop} Fit.`, 'warn');
   }
   h += mkScoredTable(rows, idKey, priorityEntries, league);
   h += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (own heuristic, relative ranking only). Now = league-weighted current skills (Con/Exp/Sta/Mot/Agr — talent excluded); Ceiling = talent + youth runway (talent is untrainable, skills decline from 35); Cost = salary against this league's guidance. The small line under Fit shows Now · Ceiling so a "ready now" and a "long-term" pick can be told apart. The balance now vs future is set in Settings → Driver market priority (win-now / balanced / build-future). Filtering (including any minimums) is controlled by the filter bar above.</div>`;
