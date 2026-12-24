@@ -236,11 +236,11 @@ test('candidate vs current driver comparison', () => {
 // "best" that was not in the visible list. With a current driver only upgrades (>= +2 Fit) are
 // listed, ranked by Fit so the header's best IS the first row; without one, closest by filters
 // passed then Fit.
-test('zero-result row picker: upgrades only vs current, Fit-first ordering', () => {
+test('zero-result row picker: upgrades only; filters passed first, then Fit', () => {
   const mk = (fit, passCount, oa) => ({ r: { OA: String(oa) }, sc: { fit }, fit, n: passCount });
   const rows = [mk(60, 6, 105), mk(51, 7, 109), mk(41, 7, 110), mk(40, 7, 108), mk(33, 7, 107), mk(43, 7, 110)];
-  assert.deepStrictEqual(pickZeroResultRows(rows, 40, 12).map((x) => x.fit), [60, 51, 43]);
-  assert.strictEqual(pickZeroResultRows(rows, 40, 12)[0].fit, 60); // header "best" = first row
+  assert.deepStrictEqual(pickZeroResultRows(rows, 40, 12).map((x) => x.fit), [51, 43, 60]); // 7/8 first; the 6/8 high-Fit driver is NOT best
+  assert.strictEqual(pickZeroResultRows(rows, 40, 12)[0].fit, 51); // header "best" = first row (most filters passed)
   assert.deepStrictEqual(pickZeroResultRows(rows, null, 12).map((x) => x.fit), [51, 43, 41, 40, 33, 60]);
   assert.strictEqual(pickZeroResultRows(rows, 40, 2).length, 2);
 });

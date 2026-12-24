@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.10
+// @version 6.47.11
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -10056,21 +10056,18 @@ training: 'Parsing driver training data...',
  // priority-weighted current skills, Ceiling = talent + youth, Cost = salary), each row names the
  // filters it misses, an upgrade count vs the current driver sits above the table, and the switch
  // cost (compensation + offer) is spelled out.
- // v6.47.10: which rows the zero-result view lists, and in what order (pure, tested).
- // With a current driver (curFit number): ONLY upgrades (Fit >= curFit + 2), ranked by Fit first,
- // then filters passed, then OA - so the header's "best" is always the first row of the table.
- // Without a current driver: closest by filters passed, then Fit, then OA.
+ // v6.47.11 (user 2026-12-24: "so how is Peter Kennedy better? he's 5/8 stats right?"): the filter
+ // bar is the user's REQUIREMENTS, so "closest" = most filters passed comes FIRST; Fit only breaks
+ // ties inside the same pass count (then OA). A 5/8 candidate must never outrank a 7/8 one just
+ // because the weighted Fit likes his numbers. v6.47.10's Fit-first sort put a 5/8 driver at the
+ // top as "best". With a current driver (curFit number) the pool is still upgrades only
+ // (Fit >= curFit + 2); the header's "best" is upgraded[0] under this same order, so it is always
+ // row 1 of the table.
  function pickZeroResultRows(scored, curFit, limit) {
  const list = scored.slice();
- if (curFit != null) {
- return list
- .filter((x) => x.sc && (x.fit - curFit) >= 2)
- .sort((a, b) => (b.fit - a.fit) || (b.n - a.n) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0)))
- .slice(0, limit);
- }
- return list
- .sort((a, b) => (b.n - a.n) || (b.fit - a.fit) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0)))
- .slice(0, limit);
+ const cmp = (a, b) => (b.n - a.n) || (b.fit - a.fit) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0));
+ const pool = curFit != null ? list.filter((x) => x.sc && (x.fit - curFit) >= 2) : list;
+ return pool.sort(cmp).slice(0, limit);
  }
 
  function zeroResultHtml(rows, idKey, values, priorityEntries, league) {
@@ -10106,14 +10103,14 @@ training: 'Parsing driver training data...',
  const best = upgrades[0];
  const comp = (cur.racesLeft != null && cur.racesLeft > 0 && cur.salary) ? Math.round(cur.salary * cur.racesLeft / 2) : null;
  t += `<div style="font-size:10px;margin:8px 0 2px;">` + (upgrades.length
- ? `<span style="color:#10b981;font-weight:700;">${upgrades.length} upgrade${upgrades.length !== 1 ? 's' : ''} on your current driver</span> (${esc(cur.name)}, Fit ${cur.fit}): best ${esc(best.r.name)} at +${best.fit - cur.fit} Fit` + (comp != null ? ` — switching costs ~$${comp.toLocaleString()} compensation (half salary × ${cur.racesLeft} race${cur.racesLeft !== 1 ? 's' : ''} left) + the $500K offer` : '')
+ ? `<span style="color:#10b981;font-weight:700;">${upgrades.length} upgrade${upgrades.length !== 1 ? 's' : ''} on your current driver</span> (${esc(cur.name)}, Fit ${cur.fit}): best ${esc(best.r.name)} at +${best.fit - cur.fit} Fit (${best.n}/${active.length} filters)` + (comp != null ? ` — switching costs ~$${comp.toLocaleString()} compensation (half salary × ${cur.racesLeft} race${cur.racesLeft !== 1 ? 's' : ''} left) + the $500K offer` : '')
  : `No scanned candidate beats your current driver (${esc(cur.name)}, Fit ${cur.fit}) by 2+ Fit — relax a filter or look again later.`) + `</div>`;
  }
  if (closest.length) {
  const attrKeys = idKey === 'driId'
  ? ['concentration', 'talent', 'experience', 'stamina', 'aggressiveness', 'motivation', 'techInsight']
  : ['leadership', 'mechanics', 'electronics', 'aerodynamics', 'pitCoord', 'motivation'];
- t += `<div style="font-size:10px;color:#f59e0b;font-weight:600;margin:8px 0 2px;">` + (cur ? `Upgrades on ${esc(cur.name)} — ranked by Fit (top ${closest.length} of ${upgrades.length} upgrade${upgrades.length !== 1 ? 's' : ''}, ${rows.length} scanned)` : `Closest matches — most filters passed, then your priority Fit (top ${closest.length} of ${rows.length})`) + `</div>`;
+ t += `<div style="font-size:10px;color:#f59e0b;font-weight:600;margin:8px 0 2px;">` + (cur ? `Upgrades on ${esc(cur.name)} — most filters passed first, then Fit (top ${closest.length} of ${upgrades.length} upgrade${upgrades.length !== 1 ? 's' : ''}, ${rows.length} scanned)` : `Closest matches — most filters passed, then your priority Fit (top ${closest.length} of ${rows.length})`) + `</div>`;
  let tab = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:10px;">';
  tab += '<tr style="color:#60a5fa;font-weight:700;"><td>Name</td><td>OA</td><td>Age</td><td>Salary</td><td>Fit</td>' + (cur ? '<td title="Fit difference vs your current driver">vs yours</td>' : '') + '<td>Filters</td>' + attrKeys.map((k) => `<td>${k.slice(0, 3)}</td>`).join('') + '</tr>';
  closest.forEach(({ r, n, sc, fit }) => {
@@ -10140,7 +10137,7 @@ training: 'Parsing driver training data...',
  });
  tab += '</table></div>';
  t += tab;
- t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). With a current driver only upgrades (≥ +2 Fit) are listed, ranked by Fit; without one, rows rank by filters passed then Fit. Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (Now = league priority weights over Con/Exp/Sta/Mot/Agr; Ceiling = talent + youth; Cost = salary vs league guidance). "vs yours" compares with your current driver. Attribute columns fill in only for scanned profiles.</div>`;
+ t += `<div style="font-size:9px;color:#6b7280;margin-top:4px;">Green = clears that filter, red = misses it, grey = no value entered (not a constraint). With a current driver only upgrades (≥ +2 Fit) are listed; either way rows rank by filters passed first (your requirements), then Fit within the same pass count. Fit = 0.5·Now + 0.3·Ceiling + 0.2·Cost (Now = league priority weights over Con/Exp/Sta/Mot/Agr; Ceiling = talent + youth; Cost = salary vs league guidance). "vs yours" compares with your current driver. Attribute columns fill in only for scanned profiles.</div>`;
  t += `<button id="gpro-zero-relax" style="width:100%;margin-top:8px;background:#374151;color:#d1d5db;border:none;padding:7px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">Show the best-ranked candidates anyway (clear the attribute minimums)</button>`;
  if (tightest) t += `<button id="gpro-zero-relax-tightest" data-key="${esc(tightest.f.key)}" style="width:100%;margin-top:6px;background:#1f2937;color:#e5e7eb;border:1px solid #374151;padding:7px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">Clear the tightest filter (${esc(tightest.f.label)} ${tightest.f.dir === 'max' ? '≤' : '≥'} ${esc(String(values[tightest.f.key]))}) and re-apply</button>`;
  }
