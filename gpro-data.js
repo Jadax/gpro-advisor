@@ -75,14 +75,18 @@ Rookie: {
   notes: 'Rookie: recommended max L4 per part (GPRO itself allows L9). Car resets each season - only replace worn parts, save money for Amateur.',
   },
  Amateur: {
- // Balanced L5-7 build, prioritize Engine/Brakes for PHA
- target: { avg: 6, range: [5, 7] },
+ // Experienced player via the user (2026-12-25): run car parts on L5 and get the extra car
+ // performance from testing (CCP points are far cheaper than L6+ parts, re-bought as parts wear).
+ // Supersedes the old unsourced L5-7 "balanced build". maxLevel 5: a failing part below L5
+ // upgrades to at most L5; a failing L5 part gets a same-level replace (never L6+).
+ target: { avg: 5, range: [5, 5] },
+ maxLevel: 5,
  parts: {
- 'Chassis': 6, 'Engine': 7, 'Front Wing': 6, 'Rear Wing': 6,
- 'Underbody': 5, 'Sidepods': 5, 'Cooling': 5, 'Gearbox': 6,
- 'Brakes': 7, 'Suspension': 6, 'Electronics': 5,
+ 'Chassis': 5, 'Engine': 5, 'Front Wing': 5, 'Rear Wing': 5,
+ 'Underbody': 5, 'Sidepods': 5, 'Cooling': 5, 'Gearbox': 5,
+ 'Brakes': 5, 'Suspension': 5, 'Electronics': 5,
  },
- notes: 'Engine & Brakes drive Power & Handling (most track-critical). Balance for PHA.',
+ notes: 'Amateur (experienced player): run parts at L5 + testing for CCPs (car character points). Testing adds car levels far cheaper than L6+ parts; failed L5 parts are replaced at L5.',
  },
  Pro: {
  // Push to L7-8, start optimizing PHA per track
@@ -173,7 +177,11 @@ Rookie: {
  // Rookie facility cap), every other facility to L5, budget permitting. Matches the GPRO Newbie
  // Guide: "Whilst in rookie the only things you may wish to upgrade are the Pit Stop Center & the
  // Commercial center. The rest ... relate to how testing points are converted into car character
- // points." The Amateur-and-up targets below have NO recorded source - treat as placeholders.
+ // points."
+ // Amateur: experienced player via the user (2026-12-25) - upgrade ONLY Pitstop Training Center
+ // and Commercial to L40 (the Amateur cap); the other five (testing/conversion facilities)
+ // around L10. Replaces the earlier unsourced placeholder targets (20/15/10/5/5/0/0).
+ // Pro/Master/Elite below still have NO recorded source - treat as placeholders.
  Rookie: {
  'Pitstop Training Center': 20,
  'Commercial': 20,
@@ -184,13 +192,13 @@ Rookie: {
  'Windtunnel': 5,
  },
  Amateur: {
- 'Pitstop Training Center': 20,
- 'Commercial': 15,
+ 'Pitstop Training Center': 40,
+ 'Commercial': 40,
  'Engineering': 10,
- 'R&D Workshop': 5,
- 'R&D Design': 5,
- 'Lab': 0,
- 'Windtunnel': 0,
+ 'R&D Workshop': 10,
+ 'R&D Design': 10,
+ 'Lab': 10,
+ 'Windtunnel': 10,
  },
  Pro: {
  'Pitstop Training Center': 30,
@@ -219,6 +227,12 @@ Rookie: {
  'Lab': 40,
  'Windtunnel': 30,
  },
+ },
+ // Short rationale per league, shown under the Staff Advisor's Facilities list. Only the Rookie
+ // (Newbie Guide) and Amateur (experienced player via user, 2026-12-25) plans are sourced.
+ facilityTargetNotes: {
+ Rookie: 'Pitstop Center + Commercial to the L20 cap; the other facilities to L5 (GPRO Newbie Guide).',
+ Amateur: 'Only Pitstop Training Center + Commercial to the L40 cap; the other facilities ~L10 (experienced player).',
  },
 
  // ============================================================
@@ -1451,13 +1465,13 @@ driverAttributeLeaguePriority: {
  // FACILITY TARGETS DATA (for rendering)
  // ============================================================
  facilityTargetsData: [
- { key: 'pitstopTrainingCenter', label: 'Pitstop Training Center', targetLvl: 20, priority: 1, note: 'Reduces pitstop time' },
- { key: 'engineering', label: 'Engineering', targetLvl: 15, priority: 2, note: 'Car performance improvements' },
- { key: 'rdWorkshop', label: 'R&D Workshop', targetLvl: 10, priority: 3, note: 'Enables higher car part levels' },
- { key: 'rdDesign', label: 'R&D Design', targetLvl: 10, priority: 4, note: 'Unlocks advanced setups' },
- { key: 'lab', label: 'Lab', targetLvl: 5, priority: 5, note: 'Research efficiency' },
- { key: 'commercial', label: 'Commercial', targetLvl: 15, priority: 6, note: 'Increases sponsorship income' },
- { key: 'windtunnel', label: 'Windtunnel', targetLvl: 0, priority: 7, note: 'Expensive, low priority in Amateur' },
+ { key: 'pitstopTrainingCenter', label: 'Pitstop Training Center', targetLvl: 40, priority: 1, note: 'Reduces pitstop time' },
+ { key: 'commercial', label: 'Commercial', targetLvl: 40, priority: 2, note: 'Increases sponsorship income' },
+ { key: 'engineering', label: 'Engineering', targetLvl: 10, priority: 3, note: 'Car performance improvements' },
+ { key: 'rdWorkshop', label: 'R&D Workshop', targetLvl: 10, priority: 4, note: 'Enables higher car part levels' },
+ { key: 'rdDesign', label: 'R&D Design', targetLvl: 10, priority: 5, note: 'Unlocks advanced setups' },
+ { key: 'lab', label: 'Lab', targetLvl: 10, priority: 6, note: 'Research efficiency' },
+ { key: 'windtunnel', label: 'Windtunnel', targetLvl: 10, priority: 7, note: 'Testing facilities (~L10 in Amateur)' },
  ],
 
  // ============================================================

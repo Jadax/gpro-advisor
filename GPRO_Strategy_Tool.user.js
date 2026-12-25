@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.48.1
+// @version 6.48.2
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -32,7 +32,7 @@
 // @connect gpro.net
 // @connect www.gpro.net
 // @connect app.gpro.net
-// @require https://raw.githubusercontent.com/Jadax/gpro-advisor/main/gpro-data.js?v=5.10.0
+// @require https://raw.githubusercontent.com/Jadax/gpro-advisor/main/gpro-data.js?v=5.11.0
 // @run-at document-idle
 // ==/UserScript==
 
@@ -4354,9 +4354,9 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  // load, same as before this change - so behavior for anyone not yet passing a real league is
  // unchanged.
  const AMATEUR_CAR_TARGETS = {
- 'Chassis': 6, 'Engine': 7, 'Front Wing': 6, 'Rear Wing': 6,
- 'Underbody': 5, 'Sidepods': 5, 'Cooling': 5, 'Gearbox': 6,
- 'Brakes': 7, 'Suspension': 6, 'Electronics': 5,
+ 'Chassis': 5, 'Engine': 5, 'Front Wing': 5, 'Rear Wing': 5,
+ 'Underbody': 5, 'Sidepods': 5, 'Cooling': 5, 'Gearbox': 5,
+ 'Brakes': 5, 'Suspension': 5, 'Electronics': 5,
  };
  function getLeagueCarTargets(league) {
  const fromData = typeof GPRO_DATA !== 'undefined' && GPRO_DATA.carTargets && GPRO_DATA.carTargets[league];
@@ -6879,7 +6879,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  </div>`;
  });
  h += mkSection('Facilities', facHtml +
- `<span style="font-size:9px;color:#6b7280;">${league || 'Amateur'} max: L${facilityMax}. Targets for balanced development.</span>`);
+ `<span style="font-size:9px;color:#6b7280;">${league || 'Amateur'} max: L${facilityMax}. ${(league && D.facilityTargetNotes && D.facilityTargetNotes[league]) ? esc(D.facilityTargetNotes[league]) : 'Targets for balanced development.'}</span>`);
 
   h += mkSection('Training Level',
   mkRow('Average Facility Level', avgFacLevel.toFixed(1)) +

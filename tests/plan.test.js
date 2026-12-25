@@ -104,6 +104,17 @@ test('rain likelihood: a window is planned wet only when rain is more likely tha
   assert.strictEqual(analyzeWeather(w([45, 55], [0, 5], [0, 5], [0, 5]), 60, 15).commitRain, false); // 50% tie: most likely dry
   assert.strictEqual(analyzeWeather(w([40, 50], [0, 5], [0, 5], [0, 5]), 60, 15).raceProfile.type, 'dry');
 });
+// 2026-12-25 (experienced player via user): Amateur = L5 car parts + testing CCPs; facilities =
+// Pitstop + Commercial to the L40 cap, the other five (testing/conversion) ~L10.
+test('Amateur targets: L5 part cap + Pitstop/Commercial L40, other facilities L10', () => {
+  const ct = GPRO_DATA.carTargets.Amateur;
+  assert.strictEqual(ct.maxLevel, 5);
+  assert.ok(Object.values(ct.parts).every((v) => v === 5), JSON.stringify(ct.parts));
+  const ft = GPRO_DATA.facilityTargets.Amateur;
+  assert.strictEqual(ft['Pitstop Training Center'], 40);
+  assert.strictEqual(ft['Commercial'], 40);
+  ['Engineering', 'R&D Workshop', 'R&D Design', 'Lab', 'Windtunnel'].forEach((k) => assert.strictEqual(ft[k], 10));
+});
 test('wet laps burn less fuel than dry on every track with both factors', () => {
   const bad = Object.entries(D.gapp.trackData).filter(([, v]) => v[6] > 0 && v[7] > 0 && v[7] >= v[6]).map(([k]) => k);
   assert.deepStrictEqual(bad, []);
