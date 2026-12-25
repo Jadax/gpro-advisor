@@ -131,6 +131,38 @@ test('setups match the user\\'s calculator (Las Vegas real driver, Brands Hatch,
     assert.ok(near(got, want), t + ' ' + T + (w ? ' wet' : ' dry') + ': ' + got.join('/') + ' vs ' + want.join('/'));
   });
 });
+// 2026-12-25: lookupGappTrack matched substrings in key order, so 'Indianapolis Oval' resolved to the
+// 'Indianapolis' ROAD course (first key containing it) for setup/fuel/tyre/wear. Exact key match wins.
+test('track lookup: an exact track name wins over a substring (Indianapolis Oval vs Indianapolis)', () => {
+  assert.strictEqual(lookupGappTrack('Indianapolis Oval', 'trackData').key, 'Indianapolis Oval');
+  assert.strictEqual(lookupGappTrack('Indianapolis Oval', 'wearData').key, 'Indianapolis Oval');
+  assert.strictEqual(lookupGappTrack('Indianapolis', 'trackData').key, 'Indianapolis');
+  assert.strictEqual(lookupGappTrack('Kyalami GP', 'trackData').key, 'Kyalami');
+  assert.strictEqual(lookupGappTrack('Paul Ricard Long', 'trackData').key, 'Paul Ricard Long');
+  assert.strictEqual(lookupGappTrack('Paul Ricard Long GP', 'trackData').key, 'Paul Ricard Long');
+  assert.strictEqual(lookupGappTrack('Paul Ricard GP', 'trackData').key, 'Paul Ricard');
+  assert.strictEqual(lookupGappTrack('Indianapolis Oval GP', 'trackData').key, 'Indianapolis Oval');
+  const lp = lookupGappTrack('Paul Ricard Long GP', 'trackData').values;
+  assert.strictEqual(lp[12], 53); // laps: the LONG layout, not the 79-lap short Paul Ricard
+  assert.strictEqual(lp[13], 5.842);
+});
+// Setups re-checked against the user's calculator (2026-12-25, Mario Gutierrez + his car at 20C dry):
+// the rows whose GAPP bases disagreed with the calculator were re-solved (wing split: Yeongam, Brno,
+// Rafaela Oval, Laguna Seca, Nurburgring, Zolder, Irungattukottai; engine+brakes: Mugello; all bases:
+// Baku City, Singapore, Hanoi) and now reproduce it exactly (GPRO boxes clamp 0-999).
+test('setups match the rejca calculator for the 2026-12-25 audit tracks', () => {
+  const drv = { concentration: 204, talent: 128, aggressiveness: 1, experience: 145, techInsight: 209, stamina: 35, weight: 81 };
+  const lv = [4, 5, 5, 5, 4, 3, 3, 5, 5, 4, 3], wr = [78, 0, 0, 0, 61, 52, 77, 0, 0, 64, 58];
+  [['New Delhi', [501, 991, 719, 493, 556, 329]], ['Fuji', [462, 402, 761, 571, 525, 679]],
+   ['Yeongam', [845, 864, 625, 656, 525, 599]], ['Brno', [528, 698, 668, 315, 391, 669]],
+   ['Mugello', [439, 830, 982, 936, 735, 769]], ['Rafaela Oval', [317, 286, 739, 121, 555, 467]],
+   ['Indianapolis Oval', [196, 135, 832, 0, 675, 417]], // calculator prints -3 brakes; GPRO box clamps at 0
+   ['Singapore', [931, 883, 574, 516, 436, 981]], ['Hanoi', [222, 573, 889, 583, 605, 530]],
+   ['Paul Ricard Long', [588, 428, 937, 239, 620, 754]]].forEach(([t, want]) => {
+    const got = setupOf(t, 20, false, drv, lv, wr);
+    assert.ok(near(got, want), t + ': ' + got.join('/') + ' vs ' + want.join('/'));
+  });
+});
 // Real part wear (S113 R1-R9 dry races, read live from RaceAnalysis 2026-11-18): the raw model must
 // stay within 1.5 %-points per part per race on average (it was 1.10).
 test('part wear model vs real S113 dry races', () => {

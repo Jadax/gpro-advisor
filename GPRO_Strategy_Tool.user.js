@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.48.0
+// @version 6.48.1
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -32,7 +32,7 @@
 // @connect gpro.net
 // @connect www.gpro.net
 // @connect app.gpro.net
-// @require https://raw.githubusercontent.com/Jadax/gpro-advisor/main/gpro-data.js?v=5.9.0
+// @require https://raw.githubusercontent.com/Jadax/gpro-advisor/main/gpro-data.js?v=5.10.0
 // @run-at document-idle
 // ==/UserScript==
 
@@ -4416,7 +4416,13 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  function lookupPlainTrackTable(trackName, tableName) {
  if (!trackName || typeof GPRO_DATA === 'undefined' || !GPRO_DATA[tableName]) return null;
  const table = GPRO_DATA[tableName];
- for (const key of Object.keys(table)) {
+ const keys = Object.keys(table);
+ // Exact name (ignoring a ' GP' suffix) before the first-word fuzzy match - the fuzzy loop
+ // returned 'Paul Ricard' (short) for 'Paul Ricard Long GP'.
+ const norm = (s) => String(s).toLowerCase().replace(/\s+gp$/, '').trim();
+ const exact = keys.find((k) => norm(k) === norm(trackName));
+ if (exact) return { key: exact, data: table[exact] };
+ for (const key of keys) {
  if (trackName.includes(key.split(' ')[0]) || key.includes(trackName.split(' ')[0])) {
  return { key, data: table[key] };
  }
@@ -4440,16 +4446,26 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  function lookupGappTrack(trackName, table) {
  if (!trackName || typeof GPRO_DATA === 'undefined' || !GPRO_DATA.gapp || !GPRO_DATA.gapp[table]) return null;
  const data = GPRO_DATA.gapp[table];
+ const keys = Object.keys(data);
+ // Page names carry a ' GP' suffix ('Kyalami GP', 'Indianapolis Oval GP', 'Paul Ricard Long GP'),
+ // so compare with that suffix stripped. Exact match first: the old substring loop returned
+ // 'Indianapolis' (the ROAD course, listed first) for 'Indianapolis Oval', feeding the oval the
+ // road course's setup/fuel/tyre/wear data, and 'Paul Ricard' (short) for 'Paul Ricard Long'.
+ // Caught 2026-12-25 comparing the rejca calculator, which has separate rows for each layout.
+ const normTrack = (s) => String(s).toLowerCase().replace(/\s+gp$/, '').trim();
+ const nameNorm = normTrack(trackName);
+ const exactKey = keys.find(k => normTrack(k) === nameNorm);
+ if (exactKey) return { key: exactKey, values: data[exactKey] };
  const nameLower = trackName.toLowerCase();
  const firstWord = trackName.split(' ')[0];
  const firstWordLower = firstWord.toLowerCase();
- for (const key of Object.keys(data)) {
- const keyLower = key.toLowerCase();
- if (nameLower.includes(keyLower) || keyLower.includes(firstWordLower) || firstWord.replace(/^Al-/i, 'A1-').toLowerCase() === keyLower) {
- return { key, values: data[key] };
- }
- }
- return null;
+ // Fuzzy fallback for unprefixed aliases: longest matching key wins, so a longer track name can
+ // never fall to a shorter key that happens to be its prefix.
+ const fuzzy = keys.filter((k) => {
+ const kl = k.toLowerCase();
+ return nameLower.includes(kl) || kl.includes(firstWordLower) || firstWord.replace(/^Al-/i, 'A1-').toLowerCase() === kl;
+ }).sort((a, b) => b.length - a.length);
+ return fuzzy.length ? { key: fuzzy[0], values: data[fuzzy[0]] } : null;
  }
 
  // The captured /TrackProfile is whatever TrackDetails.asp was read LAST - it can belong to an

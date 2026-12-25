@@ -1082,6 +1082,12 @@ Rookie: {
  // "the latest, use it over GAPP"), back-solved through gappFuelPerKm with its saved garage (Dave Cooper con196/
  // exp118/ti95, Engine L4, Electronics L2). Biggest corrections to GAPP: Hockenheim wet 0.899 -> 0.728 (GAPP had
  // wet above dry), Ahvenisto wet 0.796 -> 0.694; dry factors moved 0.5-1.7% on most tracks.
+ // Setup bases [0..5] re-checked against the same calculator (2026-12-25, all 66 calculator tracks with
+ // the real driver/car at 20C dry): 53 matched within +-1; the rows whose stored GAPP bases disagreed
+ // (wing split: Yeongam, Brno, Rafaela Oval, Laguna Seca, Nurburgring, Zolder, Irungattukottai; engine
+ // + brakes: Mugello; all six bases: Baku City, Singapore, Hanoi) were re-solved from calculator probes
+ // at 5/20/35C and now reproduce the calculator EXACTLY at all three temperatures. Hanoi's old row
+ // (solved 2026-11-18) no longer matched the calculator at all.
  trackData: {
  "A1-Ring": [249.22, 714.42, 676.29, 789.1, 511.89, 141.46, 0.8899, 0.7829, 307.1, 0.89211, 21, 9, 71, 4.325],
  "Adelaide": [631.9, 496.9, 358.33, 549.99, 652.05, 79.46, 0.8114, 0.6774, 298.6, 0.94557, 19.5, 12, 79, 3.78],
@@ -1089,13 +1095,13 @@ Rookie: {
  "Anderstorp": [250.72, 699.88, 769.29, 611.18, 107.05, 75.32, 0.8978, 0.785, 281.8, 0.971, 13.5, 10, 70, 4.026],
  "Austin": [521.56, 605.59, 608.9, 640.62, 786.9, 173.6, 0.8688, 0.7321, 308.9, 1.00374, 17.5, 20, 56, 5.516],
  "Avus": [302.56, 636.26, 412.4, 387.41, 821.34, 103.25, 0.903, 0.77, 312.3, 1.18641, 13, 4, 64, 4.88],
- "Baku City": [362.08, 615.56, 611.02, 706, 716.97, 96.71, 0.8996, 0.8088, 306.3, 1.00055, 17, 20, 51, 6.006],
+ "Baku City": [351.86, 613.91, 609.35, 704.12, 800.58, 96.37, 0.8996, 0.8088, 306.3, 1.00055, 17, 20, 51, 6.006],
  "Barcelona": [457.87, 673.95, 503.46, 676.11, 315.93, 140.56, 0.872, 0.6263, 307.3, 1.0933, 21, 16, 65, 4.728],
  "Brands Hatch": [475.32, 647.54, 386.69, 709.4, 641.47, 121.1, 0.8313, 0.6357, 315.5, 1.04047, 25.5, 12, 75, 4.207],
  "Brasilia": [577.88, 409.23, 697.76, 849.61, 784.06, 46.69, 0.9007, 0.6221, 301.1, 1.04035, 13.5, 12, 55, 5.475],
  // Bremgarten: wet factor was "inferred from comparable tracks" (unsourced) - now the calculator's, like the rest.
  "Bremgarten": [713.7, 594.03, 589.41, 697.91, 539.29, 138.55, 0.8643, 0.7329, 305.8, 1.0813, 17, 16, 42, 7.281],
- "Brno": [489.73, 515.49, 378.53, 555.53, 490.25, 73.58, 0.8416, 0.7015, 308, 0.98793, 14, 15, 57, 5.404],
+ "Brno": [489.73, 515.49, 378.53, 555.53, 490.25, 37.02, 0.8416, 0.7015, 308, 0.98793, 14, 15, 57, 5.404],
  "Bucharest Ring": [269.73, 654.11, 711.39, 593.83, 744.57, 77.48, 0.9139, 0.7916, 245.7, 0.9947, 24, 14, 80, 3.071],
  "Buenos Aires": [901.29, 516.57, 272.05, 654.41, 706.34, 190.08, 0.7921, 0.5997, 306.6, 0.9795, 19.5, 16, 72, 4.258],
  "Estoril": [438.52, 652.28, 302.24, 705, 575.42, 79.46, 0.8394, 0.7148, 305.2, 1.05901, 22.5, 13, 70, 4.36],
@@ -1108,42 +1114,49 @@ Rookie: {
  "Indianapolis": [207.55, 706.52, 465.52, 648.5, 518.59, -35, 0.893, 0.71, 306.6, 1.01319, 25.5, 13, 73, 4.2],
  "Indianapolis Oval": [-58.62, 730.49, 21.69, 901.36, 304.75, 67.6, 0.9081, 0.749, 804.4, 0.9953, 45, 4, 200, 4.022],
  "Interlagos": [460.91, 578.03, 555.34, 568.26, 318.88, -26.27, 0.849, 0.6877, 305.9, 1.04207, 18, 14, 71, 4.308],
- "Irungattukottai": [680.12, 470.29, 626.79, 620.22, 536.55, 13.95, 0.8474, 0.7332, 293.6, 0.97159, 14, 12, 79, 3.716],
+ "Irungattukottai": [680.12, 470.29, 627.35, 620.22, 536.55, 15.44, 0.8474, 0.7332, 293.6, 0.97159, 14, 12, 79, 3.716],
  "Istanbul": [387.85, 544.46, 700.97, 543.97, 636.53, 118.92, 0.8604, 0.694, 309.4, 1.11647, 16, 14, 58, 5.334],
  "Jerez": [717.6, 608.07, 626.86, 701.3, 321.26, 143.33, 0.8816, 0.6023, 306.4, 0.9, 18, 14, 69, 4.441],
  "Jyllands-Ringen": [769.66, 414.13, 556.76, 743.56, 524.72, 106.93, 0.8289, 0.681, 312.8, 0.98582, 19.5, 20, 136, 2.3],
  "Kaunas": [387.37, 635.17, 515.42, 685, 362.96, 91.1, 0.8488, 0.7649, 264.1, 1.0395, 11, 10, 80, 3.301],
  "Kyalami": [777.15, 534.3, 557.47, 528.95, 749.84, 206.85, 0.8025, 0.6348, 306.8, 1.02227, 15, 14, 72, 4.261],
- "Laguna Seca": [481.06, 401.03, 585.51, 619.45, 50.81, 54.38, 0.9037, 0.751, 284.5, 1.015, 16.7, 11, 79, 3.601],
+ "Laguna Seca": [481.06, 401.03, 585.51, 619.45, 50.81, -87.3, 0.9037, 0.751, 284.5, 1.015, 16.7, 11, 79, 3.601],
  "Magny Cours": [453.62, 564.81, 294.88, 588.24, 560.43, 147.77, 0.8648, 0.7248, 305.8, 0.94099, 18, 14, 72, 4.247],
  "Melbourne": [403.36, 619, 614.44, 757.14, 294.52, 8.04, 0.863, 0.5712, 307.6, 0.97952, 16.5, 17, 58, 5.303],
  "Mexico City": [632.08, 700.96, 470.54, 671.13, 323.13, 48.62, 0.833, 0.6802, 305, 0.99074, 24, 9, 69, 4.42],
  "Monte Carlo": [1024.73, 373.43, 471.04, 374.23, 494.38, 100.89, 0.8216, 0.649, 262.8, 1.05986, 18, 19, 78, 3.369],
  "Montreal": [335.19, 677.82, 566.84, 718.1, 237.85, -98.13, 0.8618, 0.7349, 305, 1.0831, 16.5, 12, 69, 4.42],
  "Monza": [124.19, 735.83, 496, 868.17, 610.97, 24.64, 0.911, 0.7146, 306.7, 1.0733, 25.5, 13, 53, 5.787],
- "Mugello": [517.88, 805.54, 879.84, 901.34, 590.54, -69.4, 0.8511, 0.6958, 304.3, 1.0235, 13.5, 14, 58, 5.247],
+ "Mugello": [515.64, 768.74, 999.35, 899.12, 590.58, -69.39, 0.8511, 0.6958, 304.3, 1.0235, 13.5, 14, 58, 5.247],
  "New Delhi": [649.99, 556.92, 556.38, 720.3, 150.9, -97.64, 0.8417, 0.7686, 308.2, 1.03303, 19, 16, 60, 5.137],
- "Nurburgring": [650.81, 451.94, 626.71, 598, 149.86, 244.17, 0.7942, 0.64, 308.7, 1.0645, 15, 16, 60, 5.145],
+ "Nurburgring": [650.81, 451.94, 627.35, 598, 149.86, 194.89, 0.7942, 0.64, 308.7, 1.0645, 15, 16, 60, 5.145],
  "Oesterreichring": [442.09, 675.58, 496.59, 729.98, 508.34, 85.42, 0.8706, 0.6596, 308.9, 1.08664, 21, 11, 52, 5.94],
  "Paul Ricard": [362.79, 732.67, 301.68, 784.37, 575.27, 182.33, 0.9018, 0.7301, 305, 1.09121, 19.5, 11, 79, 3.861],
+ // Paul Ricard LONG (GPRO track id 66: 53 laps x 5.842 km = 309.6 km, new layout distinct from the
+ // 79-lap short 'Paul Ricard' above). The calculator has no recorded race data for it either and
+ // says it approximates from Paul Ricard (read 2026-12-25): setup bases, tyre wear factor, pit time
+ // and corners are Paul Ricard's; fuel bases are back-solved from its Long fuel L/lap (4.4428 dry /
+ // 3.4321 wet with the garage) through gappFuelPerKm; laps/km/distance/corners (15) are the live
+ // TrackDetails.asp?ID=66. Tyre wear factor + pit time are Paul Ricard's (same ratings on the page).
+ "Paul Ricard Long": [362.79, 732.67, 301.68, 784.37, 575.27, 182.33, 0.9164, 0.7434, 309.6, 1.09121, 19.5, 15, 53, 5.842],
  "Portimao": [784.36, 392.27, 486.5, 490, 295.42, 180.52, 0.8439, 0.7088, 309.7, 1.0578, 15.5, 18, 66, 4.692],
  "Poznan": [742, 546.02, 379.02, 718.46, 529.96, 182.04, 0.8148, 0.7004, 306.2, 1.08634, 14, 14, 75, 4.083],
- "Rafaela Oval": [86.6, 645.37, 144.79, 781.23, 354.81, 67.6, 0.9095, 0.7695, 317.3, 1.06418, 10, 8, 67, 4.736],
+ "Rafaela Oval": [86.6, 645.37, 145.31, 781.23, 354.81, 78.48, 0.9095, 0.7695, 317.3, 1.06418, 10, 8, 67, 4.736],
  "Sakhir": [126.91, 406.55, 716.34, 609.56, 240.96, -21.44, 0.9245, 0.7124, 308.5, 1.10363, 25.5, 14, 57, 5.412],
  "Sepang": [554, 590.12, 653.69, 746.34, 466.41, 24.6, 0.8479, 0.6161, 310.4, 0.9926, 24, 17, 55, 5.644],
  "Serres": [927.25, 414.83, 503.01, 477.94, 522.69, 177, 0.8632, 0.7087, 254.9, 0.92879, 12, 16, 80, 3.186],
  "Shanghai": [416.43, 529.77, 641.35, 354.61, 114.21, 114.9, 0.9199, 0.6744, 305.2, 1.05878, 24, 10, 56, 5.45],
  "Silverstone": [283.41, 699.48, 590.85, 823.25, 415.1, 18.87, 0.8741, 0.681, 308.3, 1.1123, 22.5, 14, 60, 5.138],
- "Singapore": [865.61, 438.19, 578.15, 598.96, 801.2, 202.04, 0.853, 0.5471, 309.1, 1.04688, 17, 23, 61, 5.067],
+ "Singapore": [845.02, 439.99, 579.35, 600.12, 802.58, 201.88, 0.853, 0.5471, 309.1, 1.04688, 17, 23, 61, 5.067],
  "Slovakiaring": [735.82, 439.66, 609.73, 491.45, 431.92, 184.08, 0.8989, 0.79, 313.9, 1.0652, 19.5, 14, 53, 5.923],
  "Sochi": [675.39, 588.26, 587.66, 696.24, 456.11, 137.97, 0.8312, 0.7, 310.1, 1.04166, 23, 19, 53, 5.851],
  "Spa": [585.64, 716.49, 446.82, 609.47, 372.54, 50.4, 0.8792, 0.4519, 306.6, 1.04803, 13.5, 22, 44, 6.968],
  "Suzuka": [413.56, 639.98, 515.88, 550.25, 531.13, 47.12, 0.8595, 0.5508, 310.6, 1.0326, 15, 14, 53, 5.86],
  "Valencia": [837.83, 445.95, 657.26, 652.58, 335.82, 209.76, 0.8396, 0.5206, 310.1, 0.95518, 14.5, 25, 57, 5.44],
  "Yas Marina": [730.05, 459.7, 557.69, 476.1, 419.98, 175.25, 0.8192, 0.7014, 305.5, 0.95151, 18.5, 21, 55, 5.555],
- "Yeongam": [781.67, 480.86, 719.53, 689.5, 420.63, 207.41, 0.8439, 0.7439, 309.2, 1.0452, 23.5, 18, 55, 5.622],
+ "Yeongam": [781.67, 480.86, 719.53, 689.5, 420.63, 158.01, 0.8439, 0.7439, 309.2, 1.0452, 23.5, 18, 55, 5.622],
  "Zandvoort": [551.15, 653.24, 415.91, 779.13, 709.95, 5.57, 0.8277, 0.583, 301.8, 1.01818, 22.5, 14, 71, 4.251],
- "Zolder": [669.24, 616.83, 466.06, 628.62, 539.48, 193.3, 0.8343, 0.6365, 298.3, 0.99094, 19.5, 17, 70, 4.261],
+ "Zolder": [669.24, 616.83, 466.06, 628.62, 539.48, 156.18, 0.8343, 0.6365, 298.3, 0.99094, 19.5, 17, 70, 4.261],
  // Las Vegas / Hanoi / Losail (S113 R11-R13) are not in GAPP. Rows solved 2026-11-18 from the user's
  // calculator (rejca.cz/gpro setup_calc_basic, default driver, L1 car): setup bases reproduce its
  // Q1/Q2/race wet/race dry setups within +-1 in every session; fuel factors back-solved like the wet
@@ -1151,7 +1164,7 @@ Rookie: {
  // GPRO TrackDetails' tyre-wear rating; laps/km/pit/corners from GPRO TrackDetails (read live).
  // Hanoi has never been raced (GP Held 0) - the calculator approximates it, so treat it as an estimate.
  "Las Vegas": [192.83, 622.07, 643.93, 709.41, 535.7, -3.48, 0.8785, 0.6914, 305.9, 1.11261, 23, 17, 50, 6.118],
- "Hanoi": [222.53, 423.97, 616.93, 623.41, 386.7, 25.06, 0.9298, 0.81, 308.4, 1.08052, 9, 23, 55, 5.607],
+ "Hanoi": [229.18, 694.28, 646.35, 769.12, 351.58, -94.41, 0.9298, 0.81, 308.4, 1.08052, 9, 23, 55, 5.607],
  "Losail": [958.88, 388.88, 536.93, 423.91, 331.7, 222.97, 0.8396, 0.6352, 306.7, 0.95855, 24, 16, 57, 5.381],
  },
  // Column index: 0 Chassis, 1 Engine, 2 Front Wing, 3 Rear Wing, 4 Underbody,
@@ -1200,6 +1213,9 @@ Rookie: {
  "Nurburgring": [31.20, 46.89, 26.37, 34.61, 29.26, 16.35, 16.63, 31.12, 50.16, 46.50, 11.74],
  "Oesterreichring": [22.07, 49.05, 28.26, 32.38, 23.71, 20.46, 23.16, 27.15, 39.24, 22.56, 13.55],
  "Paul Ricard": [29.27, 59.92, 28.35, 36.55, 32.32, 16.35, 19.74, 30.91, 50.35, 25.54, 12.80],
+ // Paul Ricard Long: no recorded race data (calculator approximates it from Paul Ricard, same Very
+ // High tyre-wear rating) - same per-race part wear as the short layout.
+ "Paul Ricard Long": [29.27, 59.92, 28.35, 36.55, 32.32, 16.35, 19.74, 30.91, 50.35, 25.54, 12.80],
  "Portimao": [24.21, 21.99, 24.17, 26.23, 45.30, 22.01, 21.43, 23.00, 33.10, 48.73, 18.42],
  "Poznan": [29.64, 41.17, 34.02, 40.39, 36.14, 29.96, 25.52, 31.24, 33.66, 26.08, 21.88],
  "Rafaela Oval": [25.05, 92.29, 14.66, 17.15, 30.10, 17.85, 23.09, 26.84, 25.52, 35.83, 17.32],
@@ -1839,6 +1855,9 @@ driverAttributeLeaguePriority: {
   "Nurburgring": {"raceKm":308.7,"laps":60,"lapKm":5.145,"avgSpeed":228.07,"corners":16,"pitSec":15,"power":12,"handling":12,"accel":13,"downforce":"Medium","overtaking":"Normal","suspRigidity":"Soft","fuelCons":"Very Low","tyreWear":"Low","grip":"Normal","blockPass":1.8861,"energy":null,"blockPassByLeague":{"Rookie":1.3524,"Amateur":2.4587,"Pro":2.8773,"Master":3.2701,"Elite":4.2615},"eliteQ1":82.453,"qTemp":null,"raceRef":"S15, R8"},
   "Oesterreichring": {"raceKm":308.9,"laps":52,"lapKm":5.94,"avgSpeed":271.2,"corners":11,"pitSec":21,"power":19,"handling":14,"accel":9,"downforce":"Medium","overtaking":"Easy","suspRigidity":"Medium","fuelCons":"High","tyreWear":"Medium","grip":"Low","blockPass":0.8698,"energy":null,"blockPassByLeague":{"Rookie":0.5676,"Amateur":1.0626,"Pro":1.3452,"Master":1.8826,"Elite":2.855},"eliteQ1":78.937,"qTemp":null,"raceRef":"S16, R6"},
   "Paul Ricard": {"raceKm":305,"laps":79,"lapKm":3.861,"avgSpeed":231.3,"corners":11,"pitSec":19.5,"power":9,"handling":11,"accel":8,"downforce":"Medium","overtaking":"Easy","suspRigidity":"Medium","fuelCons":"High","tyreWear":"Very High","grip":"Very High","blockPass":1.2203,"energy":null,"blockPassByLeague":{"Rookie":0.7919,"Amateur":1.6116,"Pro":1.8458,"Master":2.2381,"Elite":2.9994},"eliteQ1":60.681,"qTemp":22,"raceRef":"S54, R2"},
+  // Paul Ricard Long: live TrackDetails.asp?ID=66 read 2026-12-25 (avgSpeed shows "?" on the page;
+  // unlapped - no history). Distinct long layout (53 laps x 5.842 km) - never confuse with the 79-lap short row above.
+  "Paul Ricard Long": {"raceKm":309.6,"laps":53,"lapKm":5.842,"avgSpeed":null,"corners":15,"pitSec":19.5,"power":11,"handling":16,"accel":10,"downforce":"Medium","overtaking":"Easy","suspRigidity":"Hard","fuelCons":"Very High","tyreWear":"Very High","grip":"Very High","blockPass":null,"energy":null,"blockPassByLeague":null,"eliteQ1":null,"qTemp":null,"raceRef":null},
   "Portimao": {"raceKm":309.7,"laps":66,"lapKm":4.692,"avgSpeed":204.31,"corners":18,"pitSec":15.5,"power":9,"handling":14,"accel":11,"downforce":"High","overtaking":"Easy","suspRigidity":"Soft","fuelCons":"Medium","tyreWear":"High","grip":"Low","blockPass":1.1322,"energy":null,"blockPassByLeague":{"Rookie":0.7667,"Amateur":1.3399,"Pro":1.5763,"Master":2.1522,"Elite":2.6198},"eliteQ1":83.529,"qTemp":29,"raceRef":"S44, R16"},
   "Poznan": {"raceKm":306.2,"laps":75,"lapKm":4.083,"avgSpeed":220.33,"corners":14,"pitSec":14,"power":7,"handling":14,"accel":8,"downforce":"Medium","overtaking":"Hard","suspRigidity":"Medium","fuelCons":"Low","tyreWear":"Medium","grip":"Normal","blockPass":2.5637,"energy":null,"blockPassByLeague":{"Rookie":2.1236,"Amateur":2.8697,"Pro":3.0851,"Master":3.4273,"Elite":4.701},"eliteQ1":67.011,"qTemp":18,"raceRef":"S68, R13"},
   "Rafaela Oval": {"raceKm":317.3,"laps":67,"lapKm":4.736,"avgSpeed":341.7,"corners":8,"pitSec":10,"power":18,"handling":10,"accel":6,"downforce":"Low","overtaking":"Very Easy","suspRigidity":"Medium","fuelCons":"Very High","tyreWear":"High","grip":"Normal","blockPass":0.1527,"energy":null,"blockPassByLeague":{"Rookie":0.125,"Amateur":0.1593,"Pro":0.1786,"Master":0.229,"Elite":0.2476},"eliteQ1":53.291,"qTemp":29,"raceRef":"S68, R2"},
