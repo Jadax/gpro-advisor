@@ -88,6 +88,22 @@ test('unlocked plan (what Q2 should set): start fuel reaches the weather change 
   const wet = LV.dry * wetFuelRatio('Las Vegas');
   assert.ok(plan.stintFuels[0] >= Math.round(21 * wet), 'start ' + plan.stintFuels[0] + ' < 21 wet laps');
 });
+// v6.48.0 (experienced manager via user, 2026-12-25): the forecast % is the chance of rain in that
+// half-hour; plan the MOST LIKELY outcome. A window is wet only when the midpoint of GPRO's printed
+// range is over 50% - the old 40%-on-the-max cut-off planned Rain for 40-50% windows.
+test('rain likelihood: a window is planned wet only when rain is more likely than not', () => {
+  const w = (a, b, c, d) => ({ raceQ1RainPLow: a[0], raceQ1RainPHigh: a[1], raceQ2RainPLow: b[0], raceQ2RainPHigh: b[1], raceQ3RainPLow: c[0], raceQ3RainPHigh: c[1], raceQ4RainPLow: d[0], raceQ4RainPHigh: d[1] });
+  const a = analyzeWeather(w([35, 40], [40, 50], [60, 65], [0, 5]), 60, 15);
+  assert.strictEqual(a.segs[0].rainLikely, false); // 37.5%
+  assert.strictEqual(a.segs[1].rainLikely, false); // 45% - the old cut-off called this wet
+  assert.strictEqual(a.segs[2].rainLikely, true);  // 62.5%
+  assert.strictEqual(a.commitRain, false);
+  assert.strictEqual(a.raceProfile.type, 'mixed');
+  assert.strictEqual(a.raceProfile.phases.map((p) => p.condition + p.startLap + '-' + p.endLap).join(' '), 'dry1-30 wet31-45 dry46-60');
+  assert.strictEqual(analyzeWeather(w([55, 60], [0, 5], [0, 5], [0, 5]), 60, 15).commitRain, true);
+  assert.strictEqual(analyzeWeather(w([45, 55], [0, 5], [0, 5], [0, 5]), 60, 15).commitRain, false); // 50% tie: most likely dry
+  assert.strictEqual(analyzeWeather(w([40, 50], [0, 5], [0, 5], [0, 5]), 60, 15).raceProfile.type, 'dry');
+});
 test('wet laps burn less fuel than dry on every track with both factors', () => {
   const bad = Object.entries(D.gapp.trackData).filter(([, v]) => v[6] > 0 && v[7] > 0 && v[7] >= v[6]).map(([k]) => k);
   assert.deepStrictEqual(bad, []);

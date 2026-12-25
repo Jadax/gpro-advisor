@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.47.11
+// @version 6.48.0
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -1718,17 +1718,21 @@ if (h.includes('TrainingSession.asp')) return 'training';
   const hH = weather[`raceQ${i}HumHigh`] || 0;
   segs.push({ name: `Seg ${i}`, rainMax: Math.max(rL, rH), rainMin: Math.min(rL, rH), tempAvg: (tL + tH) / 2, humAvg: (hL + hH) / 2 });
   }
+  // Forecast % = chance of rain during that 30-minute window (experienced manager via user,
+  // 2026-12-25). Plan the MOST LIKELY scenario: a window is wet only when its expected probability
+  // (midpoint of GPRO's printed range, e.g. "40% - 50%" -> 45%) is OVER 50%. The old unsourced
+  // 40%-on-the-upper-bound cut-off planned Rain for 40-50% windows - the LESS likely outcome
+  // (22 reached logged windows, incl. Portimao's 40-50%, had 0 rain laps). Windows that stay dry
+  // but carry a rain chance are covered by the stay-out rain wait (rainWaitPlan) and the risk trim
+  // (RISK_RAIN_WATCH), not by a wet plan. Consecutive same-condition windows merge into one phase;
+  // transitions between phases are where the driver must pit for a compound change (dry<->wet).
+  const RAIN_LIKELY_MIN = 50; // midpoint must be strictly above this
+  segs.forEach(s => { s.rainMid = (s.rainMin + s.rainMax) / 2; s.rainLikely = s.rainMid > RAIN_LIKELY_MIN; });
   const maxRain = Math.max(...segs.map(s => s.rainMax));
   const avgTemp = segs.reduce((a, s) => a + s.tempAvg, 0) / segs.length;
-  const hasRain = segs.filter(s => s.rainMax >= 40);
   const startRainRisk = segs[0].rainMax;
-  const isRainAllRace = startRainRisk >= 40 && segs.every(s => s.rainMax >= 40);
-  // Full race weather profile — drives mixed-condition setup/tyre/fuel decisions.
-  // Each forecast window is classified dry (<40%) or wet (≥40% on its max rain probability).
-  // Consecutive same-condition windows merge into a single "phase". Transitions between phases
-  // are the points where the driver must pit for a compound change (dry↔wet).
-  const RAIN_THRESHOLD = 40;
-  const segCondition = segs.map(s => s.rainMax >= RAIN_THRESHOLD ? 'wet' : 'dry');
+  const isRainAllRace = segs.every(s => s.rainLikely);
+  const segCondition = segs.map(s => s.rainLikely ? 'wet' : 'dry');
   // Window → lap mapping: GPRO's race forecast shows four 30-MINUTE windows (Start-0h30m …
   // 1h30m-2h), and wiki says weather periods are ABSOLUTE laps tied to Elite pace — each window is
   // a fixed number of laps per track (estimateLapsPerWeatherPeriod), NOT a quarter of the race's
@@ -1772,7 +1776,7 @@ if (h.includes('TrainingSession.asp')) return 'training';
   // Number of compound changes needed (pit stops for tyres only, not fuel)
   const tyreStops = transitions.length;
   const raceProfile = { type: raceType, phases, transitions, tyreStops, drySegments: segCondition.map((c,i) => c === 'dry' ? i : -1).filter(i => i >= 0), wetSegments: segCondition.map((c,i) => c === 'wet' ? i : -1).filter(i => i >= 0) };
-  return { segs, maxRain, avgTemp, hasRain, startRainRisk, commitRain: startRainRisk >= 40, isRainAllRace, raceProfile, lapsPerPeriod: lpp };
+  return { segs, maxRain, avgTemp, startRainRisk, commitRain: segs[0].rainLikely, isRainAllRace, raceProfile, lapsPerPeriod: lpp };
   }
 
  // ============================================================
@@ -2483,7 +2487,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
   recReason = `Start on ${finalRec} (dry start) — rain transitions at ${transDesc}, pit for Rain at first transition`;
   } else if (analyze && analyze.maxRain >= 30) {
   finalRec = `${bestDry.name}`;
-  recReason = `Start on ${bestDry.name} (dry at start) - rain risk rises later in the race (up to ${analyze.maxRain}%), watch for a pit-to-Rain window`;
+  recReason = `Start on ${bestDry.name} (dry at start) - rain risk in later windows (up to ${analyze.maxRain}%); the plan runs dry and stays out if it's a shower`;
   } else if (analyze && analyze.maxRain >= 15) {
  finalRec = `${bestDry.name}`;
  recReason = `Low rain risk (${analyze.maxRain}%) - ${bestDry.name} optimal`;
@@ -3673,8 +3677,9 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  // ---- rain policy: stay out on dry tyres vs pit for Rain (user, 2026-11-08) ----
  // GPRO's RaceSetup has "wait to pit if it starts/stops raining" (LapsWaitPitRain/Dry, 0-80, GPRO
  // default 3). Other managers set the rain wait high (60+ laps) so the driver doesn't pit for a
- // passing shower. Our plan already treats a forecast window under 40% rain as dry, so for such a
- // race the driver stays out (wait = the race length, the field's own maximum) - otherwise GPRO's
+ // passing shower. Our plan treats every window that is not more likely wet than dry (midpoint
+ // <= 50%) as dry, so for such a race the driver stays out (wait = the race length, the field's own
+ // maximum) - otherwise GPRO's
  // default makes him pit for Rain after 3 wet laps, which the plan never asked for. Every race then
  // logs what happened (rainEvidence + the forecast snapshot) and rainPolicyEvidence() re-checks it.
  const RACE_FORECASTS_KEY = 'gpro_race_forecasts';
@@ -3745,9 +3750,16 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  });
  return out;
  }
+ // Same "most likely" rule as analyzeWeather, for logged windows ({rainMin, rainMax}): rain is
+ // the likely outcome only when the midpoint of the printed range is over 50%.
+ function windowLikelyRain(w) {
+ if (!w || w.rainMax == null) return false;
+ const lo = w.rainMin != null ? w.rainMin : w.rainMax;
+ return (lo + w.rainMax) / 2 > 50;
+ }
  const FORECAST_BANDS = [[0, 9], [10, 19], [20, 29], [30, 39], [40, 59], [60, 100]];
  // Every logged window (that the race reached), grouped by its forecast's upper rain %: how many
- // had any rain lap. This is what the 40% "wet window" line and the stay-out rule are checked against.
+ // had any rain lap. This is what the "more likely wet" rule and the stay-out rule are checked against.
  function forecastBandEvidence() {
  const bands = FORECAST_BANDS.map(([lo, hi]) => ({ lo, hi, windows: 0, rained: 0 }));
  let races = 0;
@@ -3771,14 +3783,15 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  if (!ev.races) return '';
  return `<div style="font-size:9px;color:#9ca3af;margin-top:4px;">📒 Forecast vs reality (${ev.races} race${ev.races !== 1 ? 's' : ''} logged): ` +
  ev.bands.map((b) => `${b.lo}-${b.hi}% rained in ${b.rained} of ${b.windows} window${b.windows !== 1 ? 's' : ''}`).join(' · ') +
- `. The plan calls a window wet from 40% (unsourced cut-off, checked against this).</div>`;
+ `. The plan calls a window wet only when rain is more likely than not (midpoint of the printed range > 50%).</div>`;
  }
  // What the log says so far: seconds per lap lost on dry tyres in the wet and on Rain tyres in the
- // wet (each vs that race's own dry laps), and how often forecast windows under 40% really rained.
+ // wet (each vs that race's own dry laps), and how often forecast windows the plan called dry
+ // (rain not more likely than not) really rained.
  function rainPolicyEvidence() {
  const log = getRaceLog();
  const dryPen = [], rainPen = [];
- let lowWindows = 0, lowRained = 0;
+ let dryWindows = 0, dryRained = 0;
  log.forEach((r) => {
  const ev = r.rainEvidence;
  if (ev && ev.dryAvg) {
@@ -3788,15 +3801,15 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const f = r.forecast;
  if (f && f.windows) {
  f.windows.forEach((w) => {
- if (!(w.rainMax > 0 && w.rainMax < 40) || w.startLap == null || !(w.endLap >= w.startLap)) return;
- lowWindows++;
+ if (!(w.rainMax > 0) || windowLikelyRain(w) || w.startLap == null || !(w.endLap >= w.startLap)) return;
+ dryWindows++;
  const wet = w.wetLaps != null ? w.wetLaps > 0 : !!(ev && ev.wetLapList && ev.wetLapList.some((l) => l >= w.startLap && l <= w.endLap));
- if (wet) lowRained++;
+ if (wet) dryRained++;
  });
  }
  });
  return { dryTyrePenalty: dryPen.length ? medianOf(dryPen) : null, nDry: dryPen.length,
- rainTyrePenalty: rainPen.length ? medianOf(rainPen) : null, nRain: rainPen.length, lowWindows, lowRained };
+ rainTyrePenalty: rainPen.length ? medianOf(rainPen) : null, nRain: rainPen.length, dryWindows, dryRained };
  }
  // Wait-to-pit plan for this race. Only the "starts raining" wait is set, and only when the plan
  // runs the race dry although some window carries a rain chance. Once the log has measured both
@@ -3817,12 +3830,12 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  if (!plan) return '';
  const ev = plan.ev;
  const bits = [];
- if (ev.lowWindows) bits.push(`windows forecast under 40% rained in ${ev.lowRained} of ${ev.lowWindows}`);
+ if (ev.dryWindows) bits.push(`windows forecast more likely dry rained in ${ev.dryRained} of ${ev.dryWindows}`);
  if (ev.dryTyrePenalty != null) bits.push(`dry tyres in rain cost ${ev.dryTyrePenalty.toFixed(1)}s/lap (${ev.nDry} race${ev.nDry !== 1 ? 's' : ''})`);
  if (ev.rainTyrePenalty != null) bits.push(`Rain tyres in rain ${ev.rainTyrePenalty.toFixed(1)}s/lap`);
  const evidence = bits.length ? ` Your log: ${bits.join(', ')}.` : ' Your log has no rain on dry tyres yet - checked again after every race.';
  const head = plan.stayOut
- ? `☔ If it rains: stay out on dry tyres (wait ${plan.wait} laps before pitting for Rain). Every forecast window is under 40%, so the plan runs dry; other managers don't switch tyres for a passing shower.`
+ ? `☔ If it rains: stay out on dry tyres (wait ${plan.wait} laps before pitting for Rain). No forecast window is more likely wet than dry, so the plan runs dry; other managers don't switch tyres for a passing shower.`
  : `☔ If it rains: GPRO's default wait kept - in your log, ${plan.breakEven.toFixed(0)}+ laps of rain already pay back pitting to Rain and back, and one forecast window is longer than that.`;
  return `<div style="font-size:9px;color:#9ca3af;margin-top:4px;">${head}${evidence} Own heuristic.</div>`;
  }
@@ -4053,7 +4066,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  const rp = rainPolicyEvidence();
  row('Rain on dry tyres', rp.dryTyrePenalty != null ? `+${rp.dryTyrePenalty.toFixed(1)} s/lap` : 'unknown', rp.nDry ? `${rp.nDry} race${rp.nDry !== 1 ? 's' : ''}` : 'no race with rain on dry tyres yet');
  const fb = forecastBandEvidence();
- row('Forecast vs rain', fb.races ? fb.bands.map((b) => `${b.lo}-${b.hi}%: ${b.rained}/${b.windows}`).join(', ') : 'none', `${fb.races} race${fb.races !== 1 ? 's' : ''}; wet cut-off 40% is still an assumption`);
+ row('Forecast vs rain', fb.races ? fb.bands.map((b) => `${b.lo}-${b.hi}%: ${b.rained}/${b.windows}`).join(', ') : 'none', `${fb.races} race${fb.races !== 1 ? 's' : ''}; wet only when rain is more likely than not (range midpoint > 50%)`);
  const ws = wetStartEvidence();
  row('Wet start lasts', ws.medianLaps != null ? `~${ws.medianLaps} laps` : 'unknown', ws.n ? `${ws.n} wet start${ws.n !== 1 ? 's' : ''}` : 'guide default (dry start)');
  const rs = rainStartEvidence();
@@ -4801,8 +4814,8 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  GM_setValue('gpro_q1_wet_manual', '0');
  GM_setValue('gpro_q2_wet_manual', '0');
  const qDomTemps = scrapeSessionTempsFromDOM();
- const autoQ1Wet = qDomTemps && qDomTemps.q1Rain !== null ? qDomTemps.q1Rain : !!(analyze && analyze.segs[0].rainMax >= 40);
- const autoQ2Wet = qDomTemps && qDomTemps.q2Rain !== null ? qDomTemps.q2Rain : !!(analyze && analyze.segs[0].rainMax >= 40);
+ const autoQ1Wet = qDomTemps && qDomTemps.q1Rain !== null ? qDomTemps.q1Rain : !!(analyze && analyze.segs[0].rainLikely);
+ const autoQ2Wet = qDomTemps && qDomTemps.q2Rain !== null ? qDomTemps.q2Rain : !!(analyze && analyze.segs[0].rainLikely);
  const q1WetQ = resolveSessionWet('gpro_q1_wet', autoQ1Wet);
  const q2WetQ = resolveSessionWet('gpro_q2_wet', autoQ2Wet);
  // Apply the DOM race-start wet (Q2/Race box = q2Rain, the same ground-truth source as Race Setup)
@@ -5012,7 +5025,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  }
 
  // Rain tyre recommendation for Qualify
- if ((analyze && analyze.maxRain >= 40) || q1WetQ || q2WetQ) {
+ if ((analyze && analyze.segs.some(s => s.rainLikely)) || q1WetQ || q2WetQ) {
  h += `<div style="margin-top:8px;padding:6px;background:#1e293b;border-radius:4px;font-size:10px;">`;
  h += `<div style="color:#60a5fa;font-weight:700;margin-bottom:4px;">🌧️ Rain Qualifying Plan:</div>`;
  // Q1 weather is from the widget/dropdown (q1WetQ), Q2 weather from the Q2/Race widget (q2WetQ).
@@ -5178,7 +5191,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
   let rainWait = null;
   // Scrape DOM widget early — the tyre strategy needs the actual game rain state (from the
   // widget) rather than relying solely on the forecast. When the widget shows dry but the
-  // forecast has ≥40% rain in segment 1, commitRain should follow the widget (dry).
+  // forecast makes segment 1 more likely wet than dry, commitRain should follow the widget (dry).
   // Clear stale manual overrides from previous races so DOM scrape can auto-detect current weather.
   GM_setValue('gpro_q1_wet_manual', '0');
   GM_setValue('gpro_q2_wet_manual', '0');
@@ -5635,8 +5648,8 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
   // in sync on every load until the user manually overrides a dropdown at least once.
   // Manual flags were already cleared above (before earlyDomTemps) — no need to clear again.
   const rsDomTemps = scrapeSessionTempsFromDOM();
- const rsAutoQ1Wet = rsDomTemps && rsDomTemps.q1Rain !== null ? rsDomTemps.q1Rain : !!(analyze && analyze.segs[0].rainMax >= 40);
- const rsAutoQ2Wet = rsDomTemps && rsDomTemps.q2Rain !== null ? rsDomTemps.q2Rain : !!(analyze && analyze.segs[0].rainMax >= 40);
+ const rsAutoQ1Wet = rsDomTemps && rsDomTemps.q1Rain !== null ? rsDomTemps.q1Rain : !!(analyze && analyze.segs[0].rainLikely);
+ const rsAutoQ2Wet = rsDomTemps && rsDomTemps.q2Rain !== null ? rsDomTemps.q2Rain : !!(analyze && analyze.segs[0].rainLikely);
  let q1Wet = resolveSessionWet('gpro_q1_wet', rsAutoQ1Wet);
  let q2Wet = resolveSessionWet('gpro_q2_wet', rsAutoQ2Wet);
  if (weather) {
@@ -5661,7 +5674,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
  for (let i = 1; i <= 4; i++) {
  rSegs.push(Math.max(parseInt(weather[`raceQ${i}RainPLow`] || 0), parseInt(weather[`raceQ${i}RainPHigh`] || 0)));
  }
- raceWet = (rsDomTemps && rsDomTemps.q2Rain !== null) ? plannedStartWet(rsDomTemps.q2Rain, rSegs[0], (practice || {}).trackName || (track || {}).trackName) : rSegs[0] >= 40;
+ raceWet = (rsDomTemps && rsDomTemps.q2Rain !== null) ? plannedStartWet(rsDomTemps.q2Rain, rSegs[0], (practice || {}).trackName || (track || {}).trackName) : !!(analyze && analyze.segs[0].rainLikely);
  } else if (track) {
  const t = parseFloat(track.trackTemp || track.temperature) || 25;
  q1Temp = q2Temp = raceTemp = t;
@@ -5947,7 +5960,7 @@ const intLap = (l) => Math.max(1, Math.min(laps, Math.round(l)));
    setSessionWetManual('gpro_q2_wet', newQ2Wet);
    // Re-scrape DOM widget for live rain state (don't rely solely on forecast for race wet)
    const liveDomTemps = scrapeSessionTempsFromDOM();
-   const newRaceWet = (liveDomTemps && liveDomTemps.q2Rain !== null) ? plannedStartWet(liveDomTemps.q2Rain, rSegs[0], raceTrackName) : rSegs[0] >= 40;
+   const newRaceWet = (liveDomTemps && liveDomTemps.q2Rain !== null) ? plannedStartWet(liveDomTemps.q2Rain, rSegs[0], raceTrackName) : !!(analyze && analyze.segs[0].rainLikely);
   const newSetup = calcCarSetupSmart(q1Temp, q2Temp, raceTemp, newQ1Wet, newQ2Wet, dominantWet, setupTrackPower, raceTrackName, driver, car);
   if (newSetup) {
   setup = newSetup; // keep the Copy buttons in sync with what's actually shown after a weather change
