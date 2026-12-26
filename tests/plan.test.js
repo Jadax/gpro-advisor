@@ -133,6 +133,13 @@ test('training priority keeps a 0 skill and ranks league priority first', () => 
   const r2 = rankTrainingSkills({ concentration: 200, stamina: 40 }, order, ['stamina', 'concentration', 'experience'], labels);
   assert.deepStrictEqual(r2.map((s) => s.key), ['stamina', 'concentration']);
 });
+// v6.48.4 (user 2026-12-26: "training aggressiveness ... I thought it wasn't needed"): the old
+// 2026-08-10 reference's Aggression 100 / Ninja entry is gone from optimal training targets.
+test('optimal driver training does not target aggressiveness', () => {
+  const skills = GPRO_DATA.driverOptimalTraining.map((t) => t.skill);
+  assert.ok(!skills.includes('aggressiveness'), 'aggressiveness still in ' + JSON.stringify(skills));
+  assert.ok(skills.includes('stamina') && skills.includes('concentration'));
+});
 test('every track has setup, fuel, lap and wear data', () => {
   const miss = Object.entries(D.gapp.trackData).filter(([, v]) => v.length !== 14 || !(v[6] > 0) || !(v[12] > 0) || !(v[13] > 0)).map(([k]) => k);
   assert.deepStrictEqual(miss, []);

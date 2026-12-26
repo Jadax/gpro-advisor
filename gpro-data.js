@@ -1416,13 +1416,16 @@ Rookie: {
   // and the session that raises each one. Separate from the dynamic "weakest skill" advice:
   // this is the manager's own preferred build-out plan for Rookie/Amateur. Presented as guidance,
   // not a verified formula (GPRO's wiki says training isn't perfectly deterministic per session).
+  // Aggression -> 100 (Ninja) REMOVED 2026-12-26 (user: "I thought it wasn't needed"): it was from
+  // the older 2026-08-10 reference and contradicts the 2026-11-05 rules (keep aggression low 0-49;
+  // higher = more tyre/part wear) and the league priority lists. Ninja stays in trainingSessionEffects
+  // as a session fact, but is never recommended and no longer inflates the OA projection.
   driverOptimalTraining: [
   // proTarget: used from Amateur up (a driver headed for / racing in Pro) - experienced-manager
   // guidance via the user 2026-11-05: concentration about 220, stamina above 100.
   { skill: 'concentration', label: 'Concentration', target: 200, proTarget: 220, session: 'Yoga', note: 'Train to 200 via Yoga' },
   { skill: 'stamina', label: 'Stamina', target: 100, proTarget: 101, session: 'Fitness Class + Testing', note: 'Fitness Class + Testing (2x 50 laps = adds 5 stamina)' },
   { skill: 'techInsight', label: 'Technical Insight', target: 125, session: 'Technical training', note: 'Train to 125 via Technical training' },
-  { skill: 'aggressiveness', label: 'Aggression', target: 100, session: 'Ninja training', note: 'Train to 100 via Ninja training' },
   ],
 
  // Which driver attribute matters most per league, per the same community guide - used to weight

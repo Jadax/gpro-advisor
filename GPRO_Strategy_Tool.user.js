@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.48.3
+// @version 6.48.4
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -32,7 +32,7 @@
 // @connect gpro.net
 // @connect www.gpro.net
 // @connect app.gpro.net
-// @require https://raw.githubusercontent.com/Jadax/gpro-advisor/main/gpro-data.js?v=5.11.0
+// @require https://raw.githubusercontent.com/Jadax/gpro-advisor/main/gpro-data.js?v=5.11.1
 // @run-at document-idle
 // ==/UserScript==
 
@@ -8697,7 +8697,9 @@ const canAffordSessions = Math.floor(data.contract.salary / 750000);
   // Projected OA if the user's optimal-training targets (D.driverOptimalTraining) were all met
   const targetMap = {};
   optimalTraining.forEach(t => { if (t.skill && t.target != null) targetMap[t.skill] = t.target; });
-  const oaAtTarget = oaKeys.reduce((s, k) => s + (targetMap[k] != null ? targetMap[k] : attrVal(k)) * oaCalcW[k], 0);
+  // Targets are floors: an attribute already above its target stays at its current value in the
+  // projection (the old formula replaced 209 Tech Insight with target 125, lowering the projection).
+  const oaAtTarget = oaKeys.reduce((s, k) => s + (targetMap[k] != null ? Math.max(attrVal(k), targetMap[k]) : attrVal(k)) * oaCalcW[k], 0);
   const capColor = oaCap != null
   ? (oaSum > oaCap ? VERDICT.bad : oaCap - oaSum <= 5 ? VERDICT.warn : VERDICT.good)
   : VERDICT.info;
