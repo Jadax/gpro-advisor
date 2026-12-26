@@ -20,7 +20,7 @@ function grabFn(name) {
 const line = (re) => { const l = src.split('\n').find((x) => re.test(x)); if (!l) throw new Error('line not found: ' + re); return l; };
 const region = (from, to) => { const a = src.indexOf(from); const b = src.indexOf(to, a); if (a < 0 || b < 0) throw new Error('region not found: ' + from); return src.slice(a, b); };
 const env = [line(/const TANK_MAX = /), line(/const PART_NAMES = /), line(/const PART_LVL_KEYS\s*=/), line(/const PART_WEAR_KEYS\s*=/),
-  line(/const LAPS_PER_PERIOD_FALLBACK = /), line(/const LAPS_PER_PERIOD_CALIBRATION = /), line(/const LAST_STINT_SAFETY = /), line(/const PIT_RESERVE_LAPS = /), line(/const medianOf = /), line(/const WEATHER_MARGIN_MIN = /),
+  line(/const LAPS_PER_PERIOD_FALLBACK = /), line(/const LAPS_PER_PERIOD_CALIBRATION = /), line(/const LAST_STINT_SAFETY = /), line(/const PIT_RESERVE_LAPS = /), line(/const medianOf = /), line(/const WEATHER_MARGIN_MIN = /), line(/const ZERO_RESULT_LIMIT = /),
   ...['lookupGappTrack', 'gappLookupByName', 'gappFuelPerKm', 'gappCarPartLvl', 'gappCarPartWear', 'calcCarSetupGappSession', 'calcDriverWearFactor', 'numOrDefault',
     'wetFuelRatio', 'tyreWearLimit', 'weatherChangeEvidence', 'weatherChangeMarginLaps', 'analyzeWeather', 'rainStartEvidence', 'applyRaceStartWeather', 'buildPhaseFuelPlan', 'computeRaceFuelPlan',
     'simulateSavedFuel', 'racePlanProblems', 'calcBoostLapSuggestion',
@@ -323,6 +323,7 @@ test('zero-result row picker: upgrades only; filters passed first, then Fit', ()
   assert.strictEqual(pickZeroResultRows(rows, 40, 12)[0].fit, 51); // header "best" = first row (most filters passed)
   assert.deepStrictEqual(pickZeroResultRows(rows, null, 12).map((x) => x.fit), [51, 43, 41, 40, 33, 60]);
   assert.strictEqual(pickZeroResultRows(rows, 40, 2).length, 2);
+  assert.strictEqual(ZERO_RESULT_LIMIT, 5); // v6.48.5: the list shows 5 upgrades, not 12
 });
 `);
 console.log(`\n${passed} passed, ${failed} failed`);

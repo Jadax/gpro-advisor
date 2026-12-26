@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.48.4
+// @version 6.48.5
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -10102,6 +10102,9 @@ training: 'Parsing driver training data...',
  // top as "best". With a current driver (curFit number) the pool is still upgrades only
  // (Fit >= curFit + 2); the header's "best" is upgraded[0] under this same order, so it is always
  // row 1 of the table.
+ // v6.48.5 (user 2026-12-26): the zero-result upgrades list shows only the TOP 5 (was 12) - "should
+ // be like 5, I won't be bidding for all of them". Order stays most filters passed first, then Fit.
+ const ZERO_RESULT_LIMIT = 5;
  function pickZeroResultRows(scored, curFit, limit) {
  const list = scored.slice();
  const cmp = (a, b) => (b.n - a.n) || (b.fit - a.fit) || ((parseFloat(b.r.OA) || 0) - (parseFloat(a.r.OA) || 0));
@@ -10137,7 +10140,7 @@ training: 'Parsing driver training data...',
  // the top 12 by filters-passed, so the named driver was not even in the list, and non-upgrades
  // (+1 / 0 / -7) appeared. The header's "best" is now the first row of the table below.
  const upgrades = cur ? pickZeroResultRows(scored, cur.fit, scored.length) : null;
- const closest = pickZeroResultRows(scored, cur ? cur.fit : null, 12);
+ const closest = pickZeroResultRows(scored, cur ? cur.fit : null, ZERO_RESULT_LIMIT);
  if (cur) {
  const best = upgrades[0];
  const comp = (cur.racesLeft != null && cur.racesLeft > 0 && cur.salary) ? Math.round(cur.salary * cur.racesLeft / 2) : null;
