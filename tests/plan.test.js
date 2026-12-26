@@ -25,7 +25,8 @@ const env = [line(/const TANK_MAX = /), line(/const PART_NAMES = /), line(/const
     'wetFuelRatio', 'tyreWearLimit', 'weatherChangeEvidence', 'weatherChangeMarginLaps', 'analyzeWeather', 'rainStartEvidence', 'applyRaceStartWeather', 'buildPhaseFuelPlan', 'computeRaceFuelPlan',
     'simulateSavedFuel', 'racePlanProblems', 'calcBoostLapSuggestion',
     // market ranking + page-vs-plan guard + home contract line (v6.46.0-4)
-    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract', 'driverOutcomeLedger', 'leagueFromMarketRows', 'recommendOfferSalary', 'compareCandidateToCurrent', 'pickZeroResultRows'].map(grabFn),
+    'parseGproCash', 'parseMinFromTarget', 'parseMaxFromTarget', 'recruitmentScores', 'planPageDiff', 'parseHomeDriverContract', 'driverOutcomeLedger', 'leagueFromMarketRows', 'recommendOfferSalary', 'compareCandidateToCurrent', 'pickZeroResultRows',
+    'rankTrainingSkills'].map(grabFn),
   line(/const RACE_POINTS_TABLE = /),
   region('const BASE_FILTER_FIELDS = [', 'function mkFilterBar')].join('\n');
 const D = global.GPRO_DATA, GPRO_DATA = D; // eslint-disable-line no-unused-vars
@@ -118,6 +119,19 @@ test('Amateur targets: L5 part cap + Pitstop/Commercial L40, other facilities L1
 test('wet laps burn less fuel than dry on every track with both factors', () => {
   const bad = Object.entries(D.gapp.trackData).filter(([, v]) => v[6] > 0 && v[7] > 0 && v[7] >= v[6]).map(([k]) => k);
   assert.deepStrictEqual(bad, []);
+});
+// v6.48.3: a skill of 0 is real (stamina can sit at 0) - the old (val > 0) filter dropped a
+// 0-stamina driver's #1 training target; missing attributes are skipped, aggressiveness never
+// auto-recommended.
+test('training priority keeps a 0 skill and ranks league priority first', () => {
+  const order = ['concentration', 'talent', 'aggressiveness', 'experience', 'techInsight', 'stamina', 'charisma', 'motivation'];
+  const labels = { stamina: 'Stamina', concentration: 'Concentration', experience: 'Experience' };
+  const r = rankTrainingSkills({ concentration: 200, talent: 120, aggressiveness: 0, experience: 100, techInsight: 150, stamina: 0, charisma: 80, motivation: 50 }, order, ['stamina', 'concentration', 'experience'], labels);
+  assert.deepStrictEqual(r.slice(0, 3).map((s) => s.key), ['stamina', 'concentration', 'experience']);
+  assert.strictEqual(r[0].val, 0);
+  assert.ok(!r.some((s) => s.key === 'aggressiveness'));
+  const r2 = rankTrainingSkills({ concentration: 200, stamina: 40 }, order, ['stamina', 'concentration', 'experience'], labels);
+  assert.deepStrictEqual(r2.map((s) => s.key), ['stamina', 'concentration']);
 });
 test('every track has setup, fuel, lap and wear data', () => {
   const miss = Object.entries(D.gapp.trackData).filter(([, v]) => v.length !== 14 || !(v[6] > 0) || !(v[12] > 0) || !(v[13] > 0)).map(([k]) => k);

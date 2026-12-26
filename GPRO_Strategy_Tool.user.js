@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name GPRO Strategy Tool
 // @namespace https://gpro.net
-// @version 6.48.2
+// @version 6.48.3
 // @description Fuel setup, weather analysis, car upgrade recommendations for GPRO. Author: Tushant Sharma.
 // @author Tushant Sharma
 // @updateURL https://raw.githubusercontent.com/Jadax/gpro-advisor/main/GPRO_Strategy_Tool.user.js
@@ -8536,6 +8536,23 @@ ${pagePlans.length ? `<div class="btns"><button class="btn" data-a="fill">Fill t
  // RENDER: TRAINING SESSION (TrainingSession.asp)
  // ============================================================
  // Parses driver skills, contract, training sessions from DOM and shows training advice.
+ // Order of driver skills for the training recommendation: league-priority attributes first (in
+ // the league's order), then the rest by raw value. A skill value of 0 is REAL (stamina can sit at
+ // 0) - only absent attributes are skipped; the old `val > 0` filter silently dropped a 0-stamina
+ // driver's #1 training target. Aggressiveness is never auto-recommended (higher = more wear; the
+ // league rules want 0-49, even though the older driverOptimalTraining reference lists Ninja -> 100).
+ function rankTrainingSkills(skills, skillOrder, leagueAttrPriority, labels) {
+ const list = skillOrder.filter((sk) => sk !== 'aggressiveness' && skills && skills[sk] != null)
+ .map((sk) => ({ key: sk, label: (labels && labels[sk]) || sk, val: skills[sk] }));
+ return list.sort((a, b) => {
+ if (leagueAttrPriority) {
+ const pa = leagueAttrPriority.indexOf(a.key), pb = leagueAttrPriority.indexOf(b.key);
+ if (pa !== -1 || pb !== -1) return (pa === -1 ? 99 : pa) - (pb === -1 ? 99 : pb);
+ }
+ return a.val - b.val;
+ });
+ }
+
  function renderTraining(league) {
  const data = parseTrainingSessionDOM(document);
  if (!data) {
@@ -8595,17 +8612,8 @@ ${pagePlans.length ? `<div class="btns"><button class="btn" data-a="fill">Fill t
  // irrelevant to flag for a Rookie driver even if it's numerically their lowest stat.
  const leagueAttrPriority = league && typeof GPRO_DATA !== 'undefined' && GPRO_DATA.driverAttributeLeaguePriority
  && GPRO_DATA.driverAttributeLeaguePriority[league];
-  const skillValues = skillOrder.map(sk => ({ key: sk, label: skillLabels[sk], val: data.skills[sk] || 0 })).filter(s => s.val > 0 && s.key !== 'aggressiveness');
- if (skillValues.length) {
- const sorted = [...skillValues].sort((a, b) => {
- if (leagueAttrPriority) {
- const pa = leagueAttrPriority.indexOf(a.key), pb = leagueAttrPriority.indexOf(b.key);
- // League-relevant attributes sort first (by relevance rank), then by raw value within
- // that group; anything not in the league's priority list falls back after, by raw value.
- if (pa !== -1 || pb !== -1) return (pa === -1 ? 99 : pa) - (pb === -1 ? 99 : pb);
- }
- return a.val - b.val;
- });
+ const sorted = rankTrainingSkills(data.skills, skillOrder, leagueAttrPriority, skillLabels);
+ if (sorted.length) {
  const weakest = sorted.slice(0, 3);
  let planSession = null;
  let recHtml = '<div style="font-size:10px;color:#d1d5db;">';
